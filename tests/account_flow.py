@@ -5,7 +5,6 @@ from pathlib import Path
 def run_flow(folder, home, jar, root, call):
     ui='net.rim.device.api.ui.'
     classes={
-        'net.rim.device.api.system.Bitmap':'public class Bitmap {}',
         ui+'Graphics':'''public class Graphics {
             public void fillRoundRect(int... a){} public void drawRoundRect(int... a){} public final byte[] pixels=new byte[640*480];
             public Graphics(){java.util.Arrays.fill(pixels,(byte)255);}
@@ -22,14 +21,18 @@ def run_flow(folder, home, jar, root, call):
         ui+'Manager':'public class Manager {public static final int NO_VERTICAL_SCROLL=1,NO_HORIZONTAL_SCROLL=2;}',
         ui+'component.Menu':'public class Menu {}',
         ui+'container.MainScreen':'''public class MainScreen {
-            public MainScreen(int f){} public void add(Object o){} public void close(){}
+            public MainScreen(int f){} public Object field;public void add(Object o){field=o;} public void close(){}
+            public MainScreen getMainManager(){return this;}
+            public void setBackground(Object o){} public void setStatus(Object o){}
+            public boolean onMenu(int instance){return false;}
             protected void onObscured(){} protected void onExposed(){} protected void onUndisplay(){}
             protected void makeMenu(net.rim.device.api.ui.component.Menu menu,int n){}
             protected boolean keyChar(char c,int flags,int time){return false;}
         }''',
         'app.biliberry.BerryField':'''import net.rim.device.api.ui.*;
-        class Pink {static int MAIN,INK,WINE,WHITE,FOCUS,LINE,SECOND;static void menu(Object o){}}
-        class BerryField {
+        class Pink {static int BASE,MAIN,INK,WINE,WHITE,FOCUS,LINE,SECOND;static void menu(Object o){}}
+        class BerryField extends Field {
+            void setExtent(int w,int h){}
             Font big=new Font(),med=big,key=big,small=big;
             int getWidth(){return 640;} int getHeight(){return 480;}void invalidate(){}
             void text(Object... a){} void right(Object... a){} void rect(Object... a){}
@@ -37,6 +40,8 @@ def run_flow(folder, home, jar, root, call):
             protected boolean touchEvent(TouchEvent e){return false;}
         }'''
     }
+    from keyboard_flow import bindings
+    bindings(classes,ui)
     files=[]
     for key,body in classes.items():
         path=folder/(key.replace('.','/')+'.java')
@@ -45,9 +50,11 @@ def run_flow(folder, home, jar, root, call):
         files.append(path)
     app=root/'src/app/biliberry'
     call(home/'bin/javac','-encoding','UTF-8','-cp',jar,'-d',folder,*files,
+         app/'NetScreen.java',app/'VideoEntry.java',app/'UpdateScreen.java',root/'tests/KeyboardTest.java',
          app/'Home.java',app/'FeedPanel.java',app/'LoginScreen.java',root/'tests/AccountTest.java',root/'tests/AccountFlowTest.java')
     call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.AccountFlowTest')
 
+    call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.KeyboardTest')
     if os.environ.get('ZXING_17_JAR'):
         # Only the temporary flow fixture uses a fake matrix. Load the shipped
         # LoginCode with the real ZXing implementation for this second JVM.

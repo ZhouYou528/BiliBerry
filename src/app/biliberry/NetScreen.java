@@ -104,6 +104,8 @@ final class NetScreen extends MainScreen implements FeedTarget {
     protected boolean keyChar(char c,int status,int time){
         if(panel.picking){
             if(c==10 || c==13)choosePart(panel.cursor);
+            else if(c=='j'||c=='J')panel.movePart(1);
+            else if(c=='k'||c=='K')panel.movePart(-1);
             else if(c==' ')panel.movePart(7);
             else if(c=='p'||c=='P')panel.movePart(-7);
             else if(c=='d'||c=='D')panel.toggleParts();
@@ -295,7 +297,7 @@ final class ProgressPanel extends BerryField {
             text(g,info.nameAt(n),104,y+10,w-249,key,Pink.INK);
             right(g,info.timeAt(n),w-28,y+11,small,Pink.SECOND);
         }
-        foot(g,"回车  选择      P / 空格  翻页      Back  返回");
+        foot(g,"J 下   K 上   回车 选择   P / 空格 翻页   Back 返回");
     }
     protected void paint(Graphics g){
         if(picking){parts(g,getWidth());return;}
@@ -335,7 +337,8 @@ final class ProgressPanel extends BerryField {
             text(g,"C   评论",495,332,119,key,Pink.INK);
             String line=playStatus.length()>0?playStatus:info.multipart?info.partTitle():"360p     /     Wi-Fi";
             text(g,line,24,392,w-48,small,Pink.SECOND);
-            foot(g,"回车  播放     B  从头     R  刷新     L  日志     Back  返回");
+            foot(g,info.multipart?"回车 播放   B 从头   D 选集   C 评论   R 刷新   L 日志   Back 返回":
+                "回车 播放   B 从头   C 评论   R 刷新   L 日志   Back 返回");
             return;
         }
         for(int i=0;i<4;i++){

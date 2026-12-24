@@ -42,8 +42,8 @@ final class LogScreen extends MainScreen {
         }
         if(c=='e'||c=='E'){exportText();return true;}
         if(c=='r'||c=='R'){panel.refresh();return true;}
-        if(c==' '||c=='n'||c=='N'){panel.move(1);return true;}
-        if(c=='p'||c=='P'){panel.move(-1);return true;}
+        if(c==' '||c=='n'||c=='N'||c=='j'||c=='J'){panel.move(1);return true;}
+        if(c=='p'||c=='P'||c=='k'||c=='K'){panel.move(-1);return true;}
         return super.keyChar(c,status,time);
     }
     public boolean onClose(){closed=true;close();return true;}
@@ -184,6 +184,6 @@ final class LogPanel extends BerryField {
             String line=(String)lines.elementAt(i+page*rows);
             text(g,line,26,124+25*i,w-51,small,line.indexOf("ERROR")>=0?Pink.WINE:Pink.INK);
         }
-        foot(g,"P/空格 翻页    R 刷新    M 内存    E 导出    X 清空    Back 返回");
+        foot(g,"K 上页   J 下页   R 刷新   M 内存   E 导出   X 清空   Back 返回");
     }
 }

@@ -9,7 +9,7 @@ import net.rim.device.api.ui.decor.BackgroundFactory;
 final class VideoEntry extends MainScreen {
     private final BiliBerry app;
     private final EditField input;
-    private final LabelField tip;
+    private final LabelField tip,keys;
     private final boolean search;
     private Suggestions suggestions;
     VideoEntry(BiliBerry application,boolean find,Catalog page){
@@ -28,7 +28,23 @@ final class VideoEntry extends MainScreen {
             input.setChangeListener(suggestions);
             add(suggestions);
         }else add(tip);
-        setStatus(label(search?"回车  搜索      上下  选建议      Back  返回":"回车  查看详情      Back  返回",19,Pink.FOCUS));
+        keys=label(search?EDIT_KEYS:"回车 查看详情      Back 返回",18,Pink.FOCUS);
+        setStatus(keys);
+    }
+    private static final String EDIT_KEYS="回车 搜索    黑莓键 选建议    Back 返回";
+    void focused(boolean list){
+        if(keys!=null)keys.setText(list?"J 下   K 上   P / 空格 翻页   回车 选择   Back 编辑":EDIT_KEYS);
+    }
+    public boolean onMenu(int instance){
+        if(search && suggestions.rows()>0){
+            if(suggestions.isFocus())input.setFocus();else suggestions.setFocus();
+            return true;
+        }
+        return super.onMenu(instance);
+    }
+    public boolean onClose(){
+        if(search && suggestions.isFocus()){input.setFocus();return true;}
+        close();return true;
     }
     private LabelField label(String text,int size,int color){
         LabelField l=new LabelField(text,Field.USE_ALL_WIDTH);
@@ -48,8 +64,14 @@ final class VideoEntry extends MainScreen {
         close();app.invokeLater(new Runnable(){public void run(){app.network(false,id);}});
     }
     protected boolean keyChar(char c,int flags,int time){
+        if(search && suggestions.isFocus()){
+            char k=Character.toLowerCase(c);
+            if(k=='j'||k=='k'){suggestions.move(k=='j'?1:-1);return true;}
+            if(c==' '||k=='p'){suggestions.move(c==' '?5:-5);return true;}
+        }
         if(c==10||c==13){
             if(search && suggestions.isFocus())suggestions.choose();
+            else if(search && input.getText().trim().length()==0 && suggestions.rows()>0)suggestions.setFocus();
             else submit(input.getText().trim());
             return true;
         }
@@ -82,7 +104,13 @@ final class Suggestions extends BerryField implements FieldChangeListener {
     }
     public void fieldChanged(Field f,int context){refresh();}
     protected void layout(int w,int h){setExtent(Math.min(640,w),Math.min(236,h));}
-    private int rows(){return count+(history?1:0);}
+    protected void onFocus(int direction){
+        super.onFocus(direction);screen.focused(true);invalidate();
+    }
+    protected void onUnfocus(){
+        super.onUnfocus();screen.focused(false);invalidate();
+    }
+    int rows(){return count+(history?1:0);}
     void choose(){
         if(selected<count)screen.submit(values[selected]);
         else if(history){
@@ -94,10 +122,13 @@ final class Suggestions extends BerryField implements FieldChangeListener {
     protected boolean navigationClick(int status,int time){choose();return true;}
     protected boolean navigationMovement(int dx,int dy,int status,int time){
         if(dy==0)return false;
-        if(dy<0 && selected==0){input.setFocus();return true;}
-        selected=Math.max(0,Math.min(rows()-1,selected+(dy>0?1:-1)));
+        move(dy>0?1:-1);return true;
+    }
+    void move(int delta){
+        if(delta<0 && selected==0){input.setFocus();return;}
+        selected=Math.max(0,Math.min(rows()-1,selected+delta));
         top=Math.max(0,Math.min(selected,Math.max(top,selected-4)));
-        invalidate();return true;
+        invalidate();
     }
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);

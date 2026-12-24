@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.6.2";
+    static final String VERSION = "0.6.3";
     Account account;
     final CoverCache covers=new CoverCache();
     boolean background;
@@ -68,6 +68,11 @@ public final class BiliBerry extends UiApplication {
     }
     void closeUpdate(){
         stopUpdate();updatePage=null;
+    }
+    void leaveForUpdate(UpdateScreen screen){
+        if(screen!=updatePage || getActiveScreen()!=screen)return;
+        closeUpdate();popScreen(screen);
+        if(getActiveScreen()==home)home.leave();
     }
     private void stopUpdate(){
         if(updater!=null){
@@ -174,6 +179,7 @@ public final class BiliBerry extends UiApplication {
 
     public void deactivate() {
         background=true;
+        if(updatePage!=null)updatePage.interruptCheck();
         stopUpdate();
         super.deactivate();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();

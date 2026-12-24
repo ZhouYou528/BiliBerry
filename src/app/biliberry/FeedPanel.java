@@ -27,7 +27,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private int selected,top,hotFocus,hotTop,option;
     private FeedTask job;
     private long clearUntil;
-    private boolean shown,menuOpen,reading;
+    private boolean shown,menuOpen,reading,moreKeys;
     private String notice="",upgrade="";
     void offer(String version){upgrade=version;invalidate();}
     private String[] lines;
@@ -36,7 +36,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private int first(){return app.account==null?Catalog.HOT:Catalog.RECOMMEND;}
     void login(){menuOpen=false;invalidate();app.login();}
     void resetFeed(){
-        cancel();current=hot=pending=failed=folders=previous=null;expired=false;
+        moreKeys=false;cancel();current=hot=pending=failed=folders=previous=null;expired=false;
         cursors=null;folderName="";selected=top=0;
         request(first(),"",1);
     }
@@ -86,7 +86,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             if(cursors==null || cursors[number-1]==null)return;
             query=cursors[number-1];
         }
-        remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=false;
+        moreKeys=false;remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=false;
         clearUntil=0;
         if(mode==Catalog.HISTORY){history(number,0);return;}
         pending=new Catalog(mode,query,number);invalidate();
@@ -144,7 +144,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     }
     void tab(int which){
         if(comments)return;
-        menuOpen=false;
+        menuOpen=false;moreKeys=false;
         if(which==1){app.search();return;}
         if(which==Catalog.HOT && hot!=null){
             folders=previous=null;folderName="";cursors=null;
@@ -152,7 +152,9 @@ final class FeedPanel extends BerryField implements FeedTarget {
             current=hot;selected=hotFocus;top=hotTop;invalidate();covers();
         }else request(which,"",1);
     }
+    void keys(){if(!menuOpen && !reading && !comments){moreKeys=!moreKeys;invalidate();}}
     boolean back(){
+        if(moreKeys){moreKeys=false;invalidate();return true;}
         if(menuOpen){menu();return true;}
         if(reading){reading=false;lines=null;invalidate();return true;}
         if((pending!=null || failed!=null) && current!=null){
@@ -168,7 +170,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private int mode(){return pending!=null?pending.mode:failed!=null?failed.mode:current!=null?current.mode:comments?3:0;}
     void menu(){
         if(comments)return;
-        menuOpen=!menuOpen;option=0;invalidate();
+        moreKeys=false;menuOpen=!menuOpen;option=0;invalidate();
         if(!menuOpen && job==null)covers();
     }
     void tool(int n){
@@ -212,6 +214,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         request(current.mode,current.query,current.page+d);
     }
+    void move(int delta){navigationMovement(0,delta,0,0);}
     protected boolean navigationMovement(int dx,int dy,int status,int time){
         if(dx==0 && dy==0)return false;
         int step=(dy==0?dx:dy)>0?1:-1;
@@ -380,6 +383,26 @@ final class FeedPanel extends BerryField implements FeedTarget {
         int w=getWidth();rect(g,0,442,w,1,DIVIDER);
         text(g,s,22,451,w-37,meta,notice.length()==0?MUTED:ROSE);
     }
+    private String keysForPage(){
+        if(moreKeys)return app.account==null?"H 热门   I 登录   Y 历史   R 刷新   U 更新   Q 返回":
+            "G 推荐   D 动态   H 热门   F 收藏   I 账号   Y 历史   Q 返回";
+        if(failed!=null)return "R 重试    L 日志    Back 返回";
+        if(comments)return "J 下   K 上   回车 全文   P / 空格 翻页   R 刷新   Back 返回";
+        if(mode()==Catalog.HISTORY)return "J 下   K 上   回车 打开   P / 空格 翻页   X 清空   Back 返回";
+        if(mode()==Catalog.FOLDERS || mode()==Catalog.FAVORITES)
+            return "J 下   K 上   回车 打开   P / 空格 翻页   Q 更多   Back 返回";
+        if(mode()==Catalog.RECOMMEND)return "J 下   K 上   回车 打开   P / 空格 换批   S 搜索   M 菜单   Q 更多";
+        return "J 下   K 上   回车 打开   P / 空格 翻页   S 搜索   M 菜单   Q 更多";
+    }
+    private void footer(Graphics g){
+        String keys=keysForPage();
+        String status=failed!=null?"":notice.length()>0?notice:upgrade.length()>0?"U 查看新版本  "+upgrade:"";
+        if(status.length()==0){hint(g,keys);return;}
+        int w=getWidth();
+        rect(g,0,442,w,1,DIVIDER);
+        text(g,status,22,443,w-37,badge,ROSE);
+        text(g,keys,22,460,w-37,meta,MUTED);
+    }
     private void paintMenu(Graphics g){
         int w=getWidth();
         for(int i=0;i<options.length;i++){
@@ -389,7 +412,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             text(g,label,35,y+8,w-150,key,i==option?ROSE:INK);
             right(g,shortcuts[i],w-37,y+10,small,MUTED);
         }
-        hint(g,"v"+BiliBerry.VERSION+"     回车  选择       Back  收起");
+        hint(g,"J 下    K 上    回车 选择    M / Back 收起");
     }
     private void paintText(Graphics g){
         Item item=current.items[selected];
@@ -397,7 +420,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         right(g,item.time+"   "+item.stat,getWidth()-31,85,meta,MUTED);
         for(int i=0;i<10 && lineTop+i<lineCount;i++)
             text(g,lines[lineTop+i],30,124+i*30,getWidth()-58,body,INK);
-        hint(g,"上下滚动     空格  翻页     Back  收起      "+Math.min(lineTop+10,lineCount)+" / "+lineCount);
+        hint(g,"J 下    K 上    P / 空格 翻页    Back 收起     "+Math.min(lineTop+10,lineCount)+" / "+lineCount);
     }
     protected void paint(Graphics g){
         header(g);
@@ -414,14 +437,6 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 mode()==Catalog.HISTORY?"成功播放后会自动记录在本机":"按 S 换个关键词试试";
             text(g,s,28,212,getWidth()-58,med,INK);text(g,t,28,256,getWidth()-58,small,MUTED);
         }else for(int i=0;i<3 && top+i<current.count;i++)row(g,top+i,111+110*i);
-        hint(g,failed!=null?"R  重试      L  日志      Back  返回":notice.length()>0?notice:
-            upgrade.length()>0?"有新版本  "+upgrade+"     按 U 查看更新":
-            comments?"回车  全文     P  上页     空格  下页     Back  返回":
-            mode()==Catalog.RECOMMEND?"空格 换一批    P 上一批    D 动态    F 收藏    I 账号":
-            mode()==Catalog.FOLDERS?"回车  打开收藏夹    P / 空格  翻页    Back  返回":
-            mode()==Catalog.FAVORITES?"Back  返回收藏夹    ·    "+folderName:
-            mode()==Catalog.HISTORY?"回车  详情    P / 空格  翻页    X  清空    Back  返回":
-            app.account!=null?"G 推荐    D 动态    H 热门    F 收藏    Y 历史    I 账号":
-            "回车  详情     P / 空格  翻页     I  登录     M  菜单");
+        footer(g);
     }
 }

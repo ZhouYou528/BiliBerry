@@ -28,6 +28,8 @@ final class Home extends MainScreen {
     protected boolean keyChar(char c,int flags,int time){
         char k=Character.toLowerCase(c);
         if(c==10||c==13){panel.choose();return true;}
+        if(k=='j'||k=='k'){panel.move(k=='j'?1:-1);return true;}
+        if(k=='q'){panel.keys();return true;}
         if(c==' '){panel.next(1);return true;}
         if(k=='p'){panel.next(-1);return true;}
         if(k=='r'){panel.retry();return true;}

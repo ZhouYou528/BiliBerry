@@ -27,7 +27,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile RemoteSource remote;
     private volatile MediaConnection media;
     private volatile boolean displaying;
-    private static final String KEYS="空格 暂停    J −10秒    L +10秒    Back 返回";
+    private static final String KEYS="空格 暂停/继续   J −10秒   L +10秒   Back 返回";
     private final int resume;
     private int seekBy,lastSecond,keepUntil;
     private long nextSave;
@@ -57,7 +57,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         route = online!=null?"360p":(mode==0?"A":"B") + (nativeWindow?" / NATIVE":" / STD");
         // Keep the status label stable across pause and resume to avoid a
         // relayout while the decoder switches to a still frame.
-        status = new LabelField(online==null?route+"     Space: pause / resume     Back: stop":"   Back  取消并返回");
+        status = new LabelField(online==null?route+"     空格 暂停 / 继续     Back 返回":"   Back  取消并返回");
         status.setFont(Font.getDefault().derive(Font.PLAIN, 20));
         status.setBackground(BackgroundFactory.createSolidBackground(Pink.FOCUS));
         setStatus(status);

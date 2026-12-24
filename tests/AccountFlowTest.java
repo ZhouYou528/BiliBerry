@@ -71,12 +71,23 @@ final class BiliBerry {
     CountDownLatch verified=new CountDownLatch(1);
     void login(){home.onObscured();screen=new LoginScreen(this);screen.start();}
     void invokeLater(Runnable task){task.run();}
-    MainScreen getActiveScreen(){return screen==null?home:screen;}
+    UpdateScreen update;
+    int updateCalls;
+    boolean quit;
+    MainScreen getActiveScreen(){return update!=null?update:screen==null?home:screen;}
+    void popScreen(UpdateScreen s){update=null;}
+    void leaveForUpdate(UpdateScreen s){quit=true;}
+    void closeUpdate(){}
+    void startUpdate(Ota o){updateCalls++;}
+    void network(boolean offline,String id){opened=id;}
+    void results(String q){opened=q;}
+    void comments(String id){opened=id;}
+    void stream(NetScreen n,VideoInfo v,int pos){opened=v.cid;}
     void popScreen(LoginScreen s){if(s==screen){screen=null;home.onExposed();if(account!=null)verified.countDown();}}
     void switchAccount(Account next){exitAccount();account=next;home.resetFeed();}
     void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
     boolean playerActive(){return false;}
-    void updates(){}void search(){}void logs(){}void play(int n,boolean b){}void enterVideo(){}
+    void updates(){update=new UpdateScreen(this);}void search(){opened="search";}void logs(){}void play(int n,boolean b){}void enterVideo(){}
     void network(boolean local){}void network(boolean local,String bv,String picture,String cid){opened=bv;}
 }
 final class FeedTask {
@@ -114,4 +125,4 @@ final class FeedSocket {
         return result;
     }
 }
-final class LogBook {static String text="";static void note(String s){text+=s;}static void save(){}}
+final class LogBook {static String text="";static void note(String s){text+=s;}static void save(){}static void failure(String s,Throwable e){text+=s;}}

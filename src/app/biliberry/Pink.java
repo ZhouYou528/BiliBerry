@@ -46,8 +46,15 @@ abstract class BerryField extends Field {
         text(g,"BiliBerry",85,14,235,big,Pink.INK);
         right(g,caption,w-23,21,key,Pink.INK);
     }
+    private Font compact;
     void foot(Graphics g,String hint){
         int y=getHeight()-43;
-        rect(g,0,y,getWidth(),43,Pink.FOCUS);text(g,hint,24,y+10,getWidth()-38,small,Pink.WINE);
+        Font font=small;
+        if(font.getAdvance(hint)>getWidth()-38){
+            if(compact==null)compact=Font.getDefault().derive(Font.PLAIN,16);
+            font=compact;
+        }
+        rect(g,0,y,getWidth(),43,Pink.FOCUS);
+        text(g,hint,20,y+10,getWidth()-38,font,Pink.WINE);
     }
 }

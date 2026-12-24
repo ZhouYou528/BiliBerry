@@ -43,6 +43,11 @@ final class OtaFiles {
             verify(f,i);return true;
         }finally{f.close();}
     }
+    String verifiedJad()throws IOException{
+        for(int i=0;i<update.size.length;i++)
+            if(!exists(i))throw new IOException("missing");
+        return base+update.name(update.size.length-1);
+    }
     void put(int i,byte[] data)throws IOException{
         update.check(i,data);
         String name=update.name(i);

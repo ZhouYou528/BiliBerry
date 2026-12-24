@@ -112,7 +112,7 @@ final class LoginPanel extends BerryField {
             text(g,"退出会清除本机登录状态，观看历史仍保留。",46,238,544,small,Pink.SECOND);
             card(g,42,290,213,62,Pink.FOCUS,Pink.MAIN);
             text(g,"X    退出账号",70,306,171,key,Pink.WINE);
-            foot(g,"Back  返回首页");return;
+            foot(g,"X 退出账号      Back 返回首页");return;
         }
         card(g,20,87,322,324,Pink.WHITE,Pink.LINE);
         if(pixels!=null)matrix(g);
