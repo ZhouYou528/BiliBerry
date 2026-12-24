@@ -73,7 +73,7 @@ def run_flow(folder, home, jar, root, call):
          app/'Home.java',app/'PlayerMenu.java',app/'FeedPanel.java',app/'LoginScreen.java',root/'tests/AccountTest.java',root/'tests/AccountFlowTest.java')
     call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.AccountFlowTest')
 
-    call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.KeyboardTest')
+    call(home/'bin/java','-Xms24m','-Xmx24m','-XX:+UseSerialGC','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.KeyboardTest')
     if os.environ.get('ZXING_17_JAR'):
         # Only the temporary flow fixture uses a fake matrix. Load the shipped
         # LoginCode with the real ZXing implementation for this second JVM.

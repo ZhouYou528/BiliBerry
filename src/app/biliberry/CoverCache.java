@@ -4,15 +4,29 @@ import net.rim.device.api.system.Bitmap;
 
 /** UI-thread only. One pool shared by all lists and the detail view. */
 final class CoverCache {
-    private final Bitmap[] images=new Bitmap[9];
-    private final String[] keys=new String[9];
-    private int write,visibleCount=3;
-    int capacity(){return Math.max(6,visibleCount);}
-    void window(int size){
-        visibleCount=Math.min(keys.length,Math.max(1,size));
-        int limit=capacity();
-        if(write>=limit)write=0;
-        for(int i=limit;i<keys.length;i++){images[i]=null;keys[i]=null;}
+    // One 3x3 screen plus the two adjacent screens. Never store scaled tiles here.
+    private final Bitmap[] images=new Bitmap[27];
+    private final String[] keys=new String[27];
+    private int write,visibleCount=3,limit=3;
+    int capacity(){return limit;}
+    static boolean room(){return Runtime.getRuntime().freeMemory()>=3L*1024*1024;}
+    void around(Catalog page,int top,int size,boolean neighbours){
+        visibleCount=size;
+        limit=neighbours?size*3:size;
+        int first=neighbours?Math.max(0,top-size):top;
+        int end=Math.min(page.count,top+(neighbours?size*2:size));
+        int kept=0;
+        // Compact before shrinking so a layout change cannot discard a visible tile.
+        for(int i=0;i<keys.length;i++){
+            if(keys[i]==null)continue;
+            for(int n=first;n<end;n++){
+                if(keys[i].equals(page.items[n].picture)){
+                    keys[kept]=keys[i];images[kept++]=images[i];break;
+                }
+            }
+        }
+        for(int i=kept;i<keys.length;i++){images[i]=null;keys[i]=null;}
+        write=kept%limit;
     }
     Bitmap get(String path){
         for(int i=0;i<keys.length;i++)if(path.equals(keys[i]))return images[i];

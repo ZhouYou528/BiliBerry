@@ -334,7 +334,9 @@ def startup_test(folder, home, jar, root, call, name='LiveStartupTest'):
             public static Bitmap createBitmapFromBytes(byte[] b,int offset,int count,int scale){
                 try{
                     java.awt.image.BufferedImage image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(b,offset,count));
-                    if(image.getWidth()!=288 || image.getHeight()!=162 || scale!=1)throw new AssertionError();
+                    boolean detail=image.getWidth()==288 && image.getHeight()==162;
+                    boolean tile=image.getWidth()==128 && image.getHeight()==72;
+                    if((!detail && !tile) || scale!=1)throw new AssertionError();
                     Bitmap result=new Bitmap();result.w=image.getWidth();result.h=image.getHeight();return result;
                 }catch(java.io.IOException e){throw new IllegalArgumentException();}
             }

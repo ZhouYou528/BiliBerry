@@ -63,6 +63,6 @@ final class FeedTask {
     final FeedTarget owner;
     final Catalog page;
     FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;}
-    void start(){last=this;}
+    void start(){last=this;} void prefetch(){start();} void promote(){}
     void cancel(){}
 }

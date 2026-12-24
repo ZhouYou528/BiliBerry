@@ -38,7 +38,8 @@ def bindings(classes,ui):
     classes['net.rim.device.api.system.Display']='public class Display { public static int getWidth(){return 640;}}'
     classes['net.rim.device.api.system.Bitmap']='''public class Bitmap {
         public static final int FILTER_BILINEAR=1;
-        public Bitmap(int w,int h){} public void scaleInto(Bitmap b,int f){}
+        private final int[] pixels;
+        public Bitmap(int w,int h){pixels=new int[w*h];} public void scaleInto(Bitmap b,int f){}
     }'''
     content='javax.microedition.content.'
     classes[content+'ContentHandler']='''public interface ContentHandler {

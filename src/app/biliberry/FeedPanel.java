@@ -74,7 +74,9 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private Catalog current,hot,pending,failed;
     private int revision;
     private int selected,top,hotFocus,option;
-    private FeedTask job;
+    private FeedTask job,warm;
+    private Catalog warmBatch;
+    private int warmTop,warmSize,warmDirection;
     private boolean shown,menuOpen,reading,moreKeys;
     private String notice="",upgrade="";
     void offer(String version){upgrade=version;invalidate();}
@@ -122,7 +124,20 @@ final class FeedPanel extends BerryField implements FeedTarget {
         else covers();
     }
     void suspend(){shown=false;cancel();if(grid!=null)grid.clear();}
-    private void cancel(){if(job!=null){job.cancel();job=null;}}
+    private void stopWarm(){
+        if(warm!=null){warm.cancel();warm=null;}
+        warmBatch=null;
+    }
+    private FeedTask promote(){
+        FeedTask task=warm;
+        warm=null;warmBatch=null;
+        task.promote();
+        return task;
+    }
+    private void cancel(){
+        stopWarm();
+        if(job!=null){job.cancel();job=null;}
+    }
     void message(String s){notice=s;invalidate();}
     Catalog catalog(){return current;}
     boolean removeLater(){
@@ -152,18 +167,63 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 query=cursors[number-1];
             }
         }
+        Catalog batch=warmBatch;
+        FeedTask reuse=focus>=0 && batch!=null && batch.mode==mode && batch.page==number &&
+            batch.query.equals(query)?promote():null;
         moreKeys=false;remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=advanced=layouts=false;
-        pending=new Catalog(mode,query,number);
+        pending=reuse!=null?batch:new Catalog(mode,query,number);
         target=focus;fillLeft=budget;searchPaint=false;
         invalidate();
         if(!shown)return;
+        if(reuse!=null){job=reuse;return;}
         job=new FeedTask(app,this,pending,null);
         try{job.start();}catch(Throwable e){finish(job,pending,false,"memory");}
     }
+    private void cursor(Catalog c){
+        if(c.mode==Catalog.DYNAMIC || c.mode==Catalog.HISTORY){
+            if(c.page==1 || cursors==null){cursors=new String[100];cursors[0]="";cursorMode=c.mode;}
+            if(c.page>=100)c.more=false;
+            if(c.more){
+                for(int i=0;i<c.page;i++)if(c.offset.equals(cursors[i]))c.more=false;
+                if(c.more)cursors[c.page]=c.offset;
+            }
+        }else cursors=null;
+    }
     public void finish(FeedTask who,Catalog c,boolean cover,String error){
-        if(who!=job || !shown)return;
+        if(!shown || who==null)return;
+        if(who==warm){
+            warm=null;warmBatch=null;
+            if(!CoverCache.room() || "OutOfMemoryError".equals(error) || "low memory".equals(error)){
+                app.covers.around(current,top,visible(),false);return;
+            }
+            if(error!=null)return;
+            if(!cover){
+                Catalog joined;
+                try{joined=FeedPages.join(current,c);}
+                catch(OutOfMemoryError low){app.covers.around(current,top,visible(),false);return;}
+                // A speculative merge must never evict the active or previous screen.
+                if(joined.base!=current.base && joined.base>pageStart-visible())return;
+                cursor(c);joined.more=c.more;
+                selected+=current.base-joined.base;
+                current=joined;align();remember();invalidate();
+                preload(1);
+            }else if(warmDirection==1)preload(-1);
+            return;
+        }
+        if(who!=job)return;
         job=null;
-        if(cover)return;
+        // The user may have turned the page after a low-memory skip was queued.
+        if("low memory".equals(error)){
+            app.covers.around(current,top,visible(),false);
+            if(cover)covers();
+            else load(c.mode,c.query,c.page,target,fillLeft);
+            return;
+        }
+        if(cover){
+            if(error==null)preload(0);
+            else if(!CoverCache.room() || "OutOfMemoryError".equals(error))app.covers.around(current,top,visible(),false);
+            return;
+        }
         pending=null;
         if(error!=null){
             if(c.personal() && (error.equals("API -101") || error.equals("HTTP 401"))){
@@ -177,13 +237,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 error.startsWith("CERT")?"请检查手机时间和网络后重试":"加载失败，检查 Wi-Fi 后按 R 重试");
             return;
         }
-        if(c.mode==Catalog.DYNAMIC || c.mode==Catalog.HISTORY){
-            if(c.page==1 || cursors==null){cursors=new String[100];cursors[0]="";cursorMode=c.mode;}
-            if(c.more){
-                for(int i=0;i<c.page;i++)if(c.offset.equals(cursors[i]))c.more=false;
-                if(c.more)cursors[c.page]=c.offset;
-            }
-        }else cursors=null;
+        cursor(c);
         if(c.mode!=Catalog.FAVORITES){folders=null;folderName="";}
         if(!videoPage(c) && !danmaku && !c.personal() && c.count==0 && c.page>1 && current!=null){
             current.more=false;message("已到最后一页");return;
@@ -211,7 +265,15 @@ final class FeedPanel extends BerryField implements FeedTarget {
         invalidate();covers();
     }
     public void cover(FeedTask who,String path,Bitmap image){
-        if(who!=job || !shown)return;
+        if(!shown || who==null)return;
+        if(who==warm){
+            if(!CoverCache.room()){
+                stopWarm();app.covers.around(current,top,visible(),false);return;
+            }
+            app.covers.put(path,image,current,top);
+            return;
+        }
+        if(who!=job)return;
         if(Item.avatar(path)){
             if(app.account!=null && app.account.face.equals(path))app.avatar=image;
         }else{
@@ -222,15 +284,21 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         invalidate();
     }
+    private static int include(String[] paths,int count,String path){
+        for(int i=0;i<count;i++)if(path.equals(paths[i]))return count;
+        paths[count]=path;return count+1;
+    }
     private void covers(){
         if(comments || picker || !shown || current==null || pending!=null || menuOpen)return;
-        cancel();align();
+        align();
         int style=style(),size=FeedLayout.size(style);
-        app.covers.window(size);
+        FeedTask reuse=warm!=null && warmBatch==null && warmTop==top && warmSize==size?promote():null;
+        cancel();
+        app.covers.around(current,top,size,(videoPage(current) || related) && CoverCache.room());
         if(grid!=null)grid.clear();
         if(style!=0 && grid==null)grid=new GridView(this);
         String[] paths=new String[size+1];int count=0;
-        if(!child && app.account!=null && app.avatar==null && app.account.face.length()>0 &&
+        if(reuse==null && !child && app.account!=null && app.avatar==null && app.account.face.length()>0 &&
             System.currentTimeMillis()>=app.avatarRetry){
             paths[count++]=app.account.face;app.avatarRetry=System.currentTimeMillis()+30000L;
         }
@@ -242,13 +310,53 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 if(style!=0)grid.prepare(style,i-top,image);
                 continue;
             }
-            boolean duplicate=false;
-            for(int j=0;j<count;j++)if(path.equals(paths[j]))duplicate=true;
-            if(!duplicate)paths[count++]=path;
+            count=include(paths,count,path);
+        }
+        if(reuse!=null){
+            // The already running image job now paints the newly visible screen.
+            job=reuse;return;
         }
         if(count>0){
             job=new FeedTask(app,this,current,paths);
             try{job.start();}catch(Throwable e){job=null;}
+        }else preload(0);
+    }
+    // Only start after visible images. Step 0 may cross one API boundary,
+    // then step 1 fills the next screen and step -1 fills holes behind us.
+    private void preload(int step){
+        if(!shown || menuOpen || pending!=null || failed!=null || job!=null || warm!=null ||
+            (!videoPage(current) && !related))return;
+        int size=visible();
+        if(!CoverCache.room()){
+            app.covers.around(current,top,size,false);return;
+        }
+        if(app.covers.capacity()<size*3 || (current.count<=size && !current.more))return;
+        int start=related?selected:pageStart-current.base;
+        try{
+            if(step==0 && videoPage(current) && current.more && start+size<=current.count &&
+                start+2*size>current.count){
+                boolean cursor=current.mode==Catalog.DYNAMIC || current.mode==Catalog.HISTORY;
+                warmBatch=new Catalog(current.mode,cursor?current.offset:current.query,current.page+1);
+                warm=new FeedTask(app,this,warmBatch,null);
+                warm.prefetch();return;
+            }
+            for(int direction=step<0?-1:1;direction>=-1;direction-=2){
+                int offset=start+direction*size;
+                if(offset<0 || offset>=current.count)continue;
+                int first=Math.max(0,Math.min(offset,current.count-size));
+                String[] paths=new String[size];int count=0;
+                for(int i=first;i<Math.min(first+size,current.count);i++){
+                    String path=current.items[i].picture;
+                    if(path.length()==0 || app.covers.get(path)!=null)continue;
+                    count=include(paths,count,path);
+                }
+                if(count==0)continue;
+                warmTop=first;warmSize=size;warmDirection=direction;
+                warm=new FeedTask(app,this,current,paths);
+                warm.prefetch();return;
+            }
+        }catch(Throwable e){
+            stopWarm();app.covers.around(current,top,size,false);
         }
     }
     void retry(){
@@ -296,6 +404,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         advanced=layouts=false;
         moreKeys=false;menuOpen=!menuOpen;option=0;invalidate();
+        if(menuOpen)stopWarm();
         if(!menuOpen && job==null)covers();
     }
     boolean menuKey(char k){

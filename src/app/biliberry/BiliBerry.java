@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.9.5";
+    static final String VERSION = "0.9.6";
     Account account;
     private RestoreLogin restore;
     private boolean resumeLogin,expiryScheduled;

@@ -28,33 +28,51 @@ public final class CoverTest implements FeedTarget {
         for(int i=0;i<5000;i++)cache.put("row"+i,new Bitmap(),list,0);
         ok(cache.get("first")==first && cache.get("row0")==null && cache.get("row4999")!=null);
         Bitmap[] held=(Bitmap[])field(CoverCache.class,"images").get(cache);
-        ok(held.length==9 && cache.count()==6 && cache.capacity()==6);
+        ok(held.length==27 && cache.count()==3 && cache.capacity()==3);
         cache.keep("first");
         int count=0;for(Bitmap b:held)if(b!=null)count++;
         ok(count==1 && cache.count()==1 && cache.get("first")==first);
         cache.clear();ok(cache.count()==0);
         for(Bitmap b:held)ok(b==null);
-        cache.window(9);
-        ok(cache.capacity()==9);
         list.count=9;
         for(int i=0;i<9;i++){
             list.items[i]=new Item();list.items[i].picture="grid"+i;
         }
+        cache.around(list,0,9,false);
+        ok(cache.capacity()==9);
         for(int i=0;i<9;i++)cache.put("grid"+i,new Bitmap(),list,0);
         for(int i=0;i<9;i++)ok(cache.get("grid"+i)!=null);
         cache.put("late",new Bitmap(),list,0);
         ok(cache.count()==9 && cache.get("late")==null);
-        cache.window(3);
-        ok(cache.capacity()==6 && cache.count()==6);
+        cache.around(list,3,3,true);
+        ok(cache.capacity()==9 && cache.count()==9);
+        cache.around(list,6,3,false);
+        ok(cache.capacity()==3 && cache.count()==3 && cache.get("grid8")!=null && cache.get("grid5")==null);
         cache.clear();
+        list=new Catalog(Catalog.HOT,"",1,36);list.count=36;
+        for(int i=0;i<36;i++){
+            list.items[i]=new Item();list.items[i].picture="x"+i;
+        }
+        cache.around(list,9,9,true);
+        for(int i=0;i<27;i++)cache.put("x"+i,new Bitmap(),list,9);
+        ok(cache.count()==27);
+        cache.around(list,18,9,true);
+        ok(cache.count()==18 && cache.get("x8")==null && cache.get("x9")!=null);
+        for(int i=27;i<36;i++)cache.put("x"+i,new Bitmap(),list,18);
+        cache.around(list,18,9,false);
+        ok(cache.count()==9 && cache.capacity()==9);
+        for(int i=0;i<36;i++)ok((cache.get("x"+i)!=null)==(i>=18 && i<27));
+        cache.keep("x20");ok(cache.count()==1 && cache.get("x20")!=null);
+        cache.clear();ok(cache.count()==0);
     }
     void rapidScroll()throws Exception{
         BiliBerry app=new BiliBerry();
         FeedTask last=null;
         for(int i=0;i<1000;i++){
             if(last!=null)last.cancel();
-            last=new FeedTask(app,this,null,new String[1]);last.start();
+            last=new FeedTask(app,this,null,new String[1]);last.prefetch();
         }
+        last.promote();
         ok(ready.await(3,TimeUnit.SECONDS) && last==finished);
         FeedLane lane=(FeedLane)field(FeedTask.class,"images").get(null);
         synchronized(lane){ok(field(FeedLane.class,"next").get(lane)==null);}

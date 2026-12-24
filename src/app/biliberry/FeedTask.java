@@ -20,13 +20,21 @@ final class FeedTask {
     private final Account account;
     private final FeedLane lane;
     private volatile boolean cancelled;
+    private volatile boolean speculative;
     FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){
         this.app=app;this.owner=owner;this.page=page;this.paths=paths;
         account=paths==null && page.personal()?app.account:null;
         wire=new FeedWire(paths!=null);
         lane=paths==null?lists:images;
     }
-    void cancel(){cancelled=true;lane.remove(this);wire.cancel();}
+    void cancel(){cancelled=true;promote();lane.remove(this);wire.cancel();}
+    void prefetch(){speculative=true;start();}
+    synchronized void promote(){speculative=false;notifyAll();}
+    private synchronized void delay()throws InterruptedException{
+        if(cancelled)return;
+        if(speculative)wait(350L);
+        else if(paths!=null)wait(160L);
+    }
     void start(){lane.submit(this);}
     private void image(final String path,byte[] bytes)throws IOException{
         final Bitmap image=Bitmap.createBitmapFromBytes(bytes,0,bytes.length,1);
@@ -47,12 +55,14 @@ final class FeedTask {
         String reason=null;
         int loaded=0,requested=0;
         try{
-            if(paths!=null)Thread.sleep(160);
+            delay();
             if(cancelled)return;
+            if(speculative && !CoverCache.room()){report("low memory");return;}
             wire.start();
             if(paths==null)wire.read(page,account);
             else for(int i=0;i<paths.length && !cancelled;i++){
                 if(paths[i]==null)continue;
+                if(speculative && !CoverCache.room()){reason="low memory";break;}
                 requested++;
                 try{
                     byte[] b=wire.cover(paths[i],page==null);
@@ -69,7 +79,7 @@ final class FeedTask {
         String name=paths!=null?"COVER "+wire.host()+" "+loaded+"/"+requested:
             page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":page.personal()?"ACCOUNT "+page.mode:
             page.mode==Catalog.DANMAKU?"TIMELINE":page.mode==Catalog.RELATED?"RELATED":"COMMENTS";
-        LogBook.note(name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
+        LogBook.note((speculative?"PREFETCH ":"")+name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
             (reason!=null?reason:paths==null?page.count+" items":"done"));
         report(reason);
     }
