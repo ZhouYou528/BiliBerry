@@ -11,6 +11,7 @@ import net.rim.device.api.ui.decor.BackgroundFactory;
 final class VideoSurface extends AbsoluteFieldManager {
     private final PlayerBar controls;
     private Manager layer;
+    private VideoInk ink;
     private int height;
     VideoSurface(Field video,PlayerBar controls){
         this.controls=controls;
@@ -20,12 +21,13 @@ final class VideoSurface extends AbsoluteFieldManager {
         if(height==pixels)return true;
         try{
             if(layer!=null){
-                delete(layer);layer=null;height=0;
+                delete(layer);layer=null;ink=null;height=0;
             }
             if(pixels>0){
-                Manager next=VideoInk.create(controls,pixels);
+                VideoInk field=new VideoInk(controls,pixels);
+                Manager next=field.canvas();
                 add(next,0,0);
-                layer=next;height=pixels;
+                layer=next;ink=field;height=pixels;
                 LogBook.note("DANMAKU canvas 640x"+height);
             }
             return true;
@@ -34,7 +36,9 @@ final class VideoSurface extends AbsoluteFieldManager {
             return false;
         }
     }
-    void redraw(){if(layer!=null)layer.invalidate();}
+    void redraw(int y,int rows){
+        if(ink!=null && y<height)ink.redraw(y,Math.min(rows,height-y));
+    }
 }
 
 /** Loaded only when rolling comments are requested. Keep the default footer path inexpensive. */
@@ -42,14 +46,15 @@ final class VideoInk extends Field {
     private final PlayerBar controls;
     private final int height;
     private boolean first=true;
-    private VideoInk(PlayerBar controls,int height){
+    VideoInk(PlayerBar controls,int height){
         super(Field.NON_FOCUSABLE);
         this.controls=controls;this.height=height;
     }
-    static Manager create(PlayerBar controls,int pixels){
-        ComponentCanvas canvas=new ComponentCanvas(640,pixels);
+    void redraw(int y,int rows){invalidate(0,y,640,rows);}
+    Manager canvas(){
+        ComponentCanvas canvas=new ComponentCanvas(640,height);
         canvas.setBackground(BackgroundFactory.createSolidTransparentBackground(0,0));
-        canvas.add(new VideoInk(controls,pixels),0,0);
+        canvas.add(this,0,0);
         return canvas;
     }
     public int getPreferredWidth(){return 640;}

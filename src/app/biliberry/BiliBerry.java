@@ -12,7 +12,8 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.9.6";
+    static final String VERSION = "0.9.7";
+    final WatchSync watch=new WatchSync(this);
     Account account;
     private RestoreLogin restore;
     private boolean resumeLogin,expiryScheduled;
@@ -202,7 +203,7 @@ public final class BiliBerry extends UiApplication {
         pushScreen(screen);screen.start();
     }
     void switchAccount(Account next){
-        cancelRestore();
+        watch.reset();cancelRestore();
         boolean removed=next!=null || SavedLogin.clear();
         if(account!=null)account.clear();
         covers.clear();avatar=null;avatarRetry=0;account=next;
@@ -210,7 +211,7 @@ public final class BiliBerry extends UiApplication {
         if(!removed)loginStorageWarning();
     }
     void exitAccount(){
-        cancelRestore();stopUpdate();
+        watch.reset();cancelRestore();stopUpdate();
         if(account!=null)account.clear();
         account=null;avatar=null;avatarRetry=0;covers.clear();
     }
@@ -227,9 +228,22 @@ public final class BiliBerry extends UiApplication {
     void enterVideo(){
         if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,false,null));
     }
+    void historySaved(final WatchPoint point,final int progress){
+        invokeLater(new Runnable(){
+            public void run(){
+                if(account!=point.account || account==null || account.expired())return;
+                home.historySaved();
+                NetScreen detail=origin;
+                if(detail==null && getActiveScreen() instanceof NetScreen)detail=(NetScreen)getActiveScreen();
+                if(detail!=null)detail.synced(point.aid,point.cid,progress);
+            }
+        });
+    }
     void stream(NetScreen from,VideoInfo video,int resume){
         if(active!=null || getActiveScreen()!=from)return;
         try{
+            // Stop competing browser work before allocating or opening the media stream.
+            home.pauseFeed();from.pauseCover();stopUpdate();
             covers.keep(video.picture);
             active=new Playback(this,2,false,video,resume);
             origin=from;
@@ -238,7 +252,7 @@ public final class BiliBerry extends UiApplication {
         }catch(Throwable e){
             LogBook.failure("MEDIA UI",e);
             if(active!=null)dismiss(active);
-            active=null;origin=null;from.played("播放器启动失败，请重试");
+            active=null;origin=null;from.resumeCover();from.played("播放器启动失败，请重试");
         }
     }
     void network(boolean offline){network(offline,VideoInfo.ID);}

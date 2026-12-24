@@ -44,7 +44,7 @@ final class Account {
         if(session==null || expired())throw new IOException("API -101");
         return session;
     }
-    // Only fixed read-only routes can receive the session. Each feed is loaded on demand.
+    // Only fixed read routes are allowed here. Writes have separate, fixed forms.
     synchronized String path(Catalog page)throws IOException{
         credential();
         if(page.page<1 || page.page>999)throw new IOException("page");

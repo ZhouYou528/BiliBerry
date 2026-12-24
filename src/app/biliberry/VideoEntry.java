@@ -28,7 +28,8 @@ final class VideoEntry extends MainScreen {
         };
         input.setFont(Font.getDefault().derive(Font.BOLD,search?22:30));
         input.setBackground(BackgroundFactory.createSolidBackground(Pink.WHITE));
-        input.setPadding(10,20,10,20);input.setMargin(8,22,8,22);add(input);
+        input.setPadding(10,search?26:20,10,20);
+        input.setMargin(8,search?32:22,8,22);add(input);
         tip=label(search?"输入关键词或 BV 号":"例如  "+VideoInfo.ID,18,Pink.BASE);
         if(search){
             suggestions=new Suggestions(this,input,page);

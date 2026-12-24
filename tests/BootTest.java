@@ -23,7 +23,8 @@ final class BootTest {
         PlayerMenu menu=(PlayerMenu)app.getActiveScreen();
         menu.keyChar('N',0,0);menu.onClose();
         ok(app.getActiveScreen()==h && new PlayerPrefs().alpha()==204);
-        h.onClose();
+        if((Boolean)KeyboardTest.read(h.field,"menuOpen"))h.onClose();
+        ok(app.account!=null);
         app.search();
         VideoEntry editor=(VideoEntry)app.getActiveScreen();
         ((EditField)KeyboardTest.read(editor,"input")).setText("黑莓");
@@ -39,6 +40,16 @@ final class BootTest {
         result.owner.finish(result,result.page,false,null);
         ((FeedPanel)h.field).paint(new Graphics());
         ok(h.catalog().count==20 && LogBook.text.contains("SEARCH UI screen 1"));
+        KeyboardTest.press(h,"y");
+        result=FeedTask.last;ok(result.page.mode==Catalog.HISTORY);
+        result.owner.finish(result,result.page,false,null);
+        VideoInfo v=new VideoInfo();v.aid="42";v.cid="88";
+        app.historySaved(new WatchPoint(app.account,v),34);app.process();
+        ok(FeedTask.last!=result && FeedTask.last.page.mode==Catalog.HISTORY);
+        FeedTask fresh=FeedTask.last;
+        fresh.owner.finish(fresh,fresh.page,false,null);
+        app.historySaved(new WatchPoint(user,v),34);app.process();
+        ok(FeedTask.last==fresh);
         h.leave();ok(app.account==null && SavedLogin.load()!=null);
         BiliBerry again=boot();
         again.search();((VideoEntry)again.getActiveScreen()).submit("BlackBerry");

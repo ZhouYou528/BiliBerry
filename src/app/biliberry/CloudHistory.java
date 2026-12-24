@@ -3,7 +3,7 @@ package app.biliberry;
 import java.io.IOException;
 import javax.microedition.rms.RecordStore;
 
-/** Read-only account history. A cursor is a validated tuple, never a server-provided URL. */
+/** Account history reader. A cursor is a validated tuple, never a server-provided URL. */
 final class CloudHistory {
     private static final String LEGACY="BiliBerryWatch";
     static boolean removeLegacy(){

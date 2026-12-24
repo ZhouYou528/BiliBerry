@@ -49,13 +49,22 @@ final class Change {
     }
     synchronized byte[] request(Account account)throws IOException{
         if(sent)throw new IOException("duplicate");
+        byte[] data=form(account,path(),fields());
+        sent=true;return data;
+    }
+    // A separate fixed route for actual player positions. No arbitrary form or URL from the caller.
+    static byte[] history(Account account,String aid,String cid,int second)throws IOException{
+        if(!AuthData.id(aid) || !AuthData.id(cid) || second < -1 || second>99999999)
+            throw new IOException("history fields");
+        return form(account,"/x/v2/history/report","aid="+aid+"&cid="+cid+"&progress="+second);
+    }
+    private static byte[] form(Account account,String path,String fields)throws IOException{
         String token=account.token();
-        String body=fields()+"&csrf="+token;
-        String request="POST "+path()+" HTTP/1.1\r\nHost: "+ApiTLS.HOST+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+
+        String body=fields+"&csrf="+token;
+        String request="POST "+path+" HTTP/1.1\r\nHost: "+ApiTLS.HOST+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+
             "\r\nOrigin: https://www.bilibili.com\r\nReferer: https://www.bilibili.com/\r\nCookie: SESSDATA="+
             account.credential()+"; bili_jct="+token+"\r\nContent-Type: application/x-www-form-urlencoded"+
             "\r\nAccept-Encoding: identity\r\nContent-Length: "+body.length()+"\r\nConnection: close\r\n\r\n"+body;
-        sent=true;
         return request.getBytes("UTF-8");
     }
     static void response(InputStream stream)throws IOException{

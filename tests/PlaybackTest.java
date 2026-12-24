@@ -136,6 +136,8 @@ public final class PlaybackTest implements InvocationHandler {
         check(PlayerBar.progress(90000,30)==1000 && PlayerBar.clock(3611).equals("1:00:11"));
         VideoInfo v=new VideoInfo();v.seconds="1033";v.cid="99";v.title="sample";
         BiliBerry app=new BiliBerry();Playback view=new Playback(app,2,false,v);
+        java.lang.reflect.Field spare=Playback.class.getDeclaredField("spare");
+        spare.setAccessible(true);spare.setBoolean(view,true);
         PlayerBar bar=new PlayerBar(app,view,v);
         net.rim.device.api.ui.Graphics g=new net.rim.device.api.ui.Graphics();
         VideoSurface surface=new VideoSurface(new Field(),bar);
@@ -156,9 +158,22 @@ public final class PlaybackTest implements InvocationHandler {
         Object live=f.get(bar);
         f=LiveText.class.getDeclaredField("previewUntil");f.setAccessible(true);f.setLong(live,0L);
         bar.tick(1500,500,false);bar.overlay(g);
-        check(g.draws==4 && g.opacity==153 && g.alpha==255 && g.y<90 && layer.redraws>0);
+        check(g.draws==4 && g.opacity==153 && g.alpha==255 && g.y<90 && layer.children.get(0).redraws>0);
+        check(app.delay<=40 && app.delay>=16 && app.scheduled==1 && app.frame!=null);
+        java.lang.reflect.Field anchor=LiveText.class.getDeclaredField("anchor");anchor.setAccessible(true);
+        long base=anchor.getLong(live);
+        check(((LiveText)live).frameTime(base+40)==1540 && ((LiveText)live).frameTime(base+1000)==1850);
+        int redraws=layer.children.get(0).redraws;
+        app.frame();check(layer.children.get(0).redraws>redraws && layer.children.get(0).rows<layer.getHeight());
+        // Refreshing the canvas must not enqueue another UI tick until this one paints.
+        for(int i=0;i<20;i++){
+            bar.overlay(g);check(app.frame!=null && app.delay>0 && app.delay<=40);
+            app.frame();
+        }
         int x=g.x;bar.tick(2500,550,false);bar.overlay(g);check(g.x<x);
-        x=g.x;bar.tick(2500,550,true);bar.overlay(g);check(g.x==x);
+        bar.tick(2500,550,true);bar.overlay(g);
+        x=g.x;app.frame();bar.overlay(g);check(g.x==x && app.frame==null);
+        check(((LiveText)live).frameTime(base+1000)==2500);
         check(bar.touchEvent(new TouchEvent(481,85)) && app.menus==1);
         PlayerPrefs prefs=app.playerPrefs;
         prefs.change(2,1);prefs.change(3,1);prefs.change(4,-1);prefs.change(5,-1);
@@ -167,7 +182,13 @@ public final class PlaybackTest implements InvocationHandler {
         PlayerPrefs saved=new PlayerPrefs();
         check(saved.mode()==1 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
         f.setLong(live,0L);bar.tick(2500,550,true);bar.overlay(g);check(g.opacity==204 && g.alpha==255);
+        spare.setBoolean(view,false);
+        bar.tick(361000,550,false);check(FeedTask.last==one);
+        spare.setBoolean(view,true);
         bar.tick(361000,550,false);FeedTask two=FeedTask.last;check(two.page.page==2);
+        spare.setBoolean(view,false);
+        bar.tick(361010,550,false);check(two.cancelled);
+        spare.setBoolean(view,true);bar.tick(361020,550,false);two=FeedTask.last;
         bar.tick(725000,630,false);FeedTask three=FeedTask.last;check(three.page.page==3 && two.cancelled);
         two.finish("stale",725);check(!bar.moving());
         three.finish("新的",725);check(bar.moving());
@@ -191,6 +212,90 @@ public final class PlaybackTest implements InvocationHandler {
         RecordStore.playerData=null;
         System.out.println("PASS / playback toggles, canvas, fallback, pause, alpha, migration, segments and late callbacks");
     }
+    private static void waitWriter(BiliBerry app)throws Exception{
+        java.lang.reflect.Field field=WatchSync.class.getDeclaredField("running");
+        field.setAccessible(true);
+        for(int i=0;i<300;i++){
+            synchronized(app.watch){if(!field.getBoolean(app.watch))return;}
+            Thread.sleep(10);
+        }
+        throw new AssertionError("writer busy");
+    }
+    private static void history()throws Exception{
+        BiliBerry app=new BiliBerry();
+        WatchSync queue=app.watch;
+        VideoInfo video=new VideoInfo();video.aid="42";video.cid="811";video.seconds="317";
+        Account account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
+        WatchPoint guest=new WatchPoint(null,video);
+        queue.begin(guest);queue.tick(guest,true,guest.sample(6000,6000,false));queue.finish(guest,true);
+        WatchPoint p=new WatchPoint(account,video);
+        queue.begin(p);p.seek(23000);
+        queue.tick(p,true,p.sample(23000,1,false));queue.finish(p,false);
+        waitWriter(app);check(FeedSocket.sent.isEmpty());
+        p=new WatchPoint(account,video);queue.begin(p);
+        check(p.sample(1300,1300,false)==-2);
+        queue.tick(p,false,p.sample(5000,5000,false));
+        check(FeedSocket.sent.isEmpty());
+        FeedSocket.hold=true;
+        queue.tick(p,true,p.sample(5200,5200,false));
+        check("42/811/5".equals(FeedSocket.sent.poll(2,TimeUnit.SECONDS)));
+        queue.busy(p);waitWriter(app);check(FeedSocket.cancelled>0 && app.reported.isEmpty());
+        FeedSocket.hold=false;
+        check(p.sample(31000,31000,false)==-2);
+        queue.tick(p,true,p.sample(35000,35000,false));waitWriter(app);
+        check("42/811/35".equals(FeedSocket.sent.poll()) && app.reported.remove()==35);
+        queue.tick(p,true,p.sample(37000,37000,true));waitWriter(app);
+        check("42/811/37".equals(FeedSocket.sent.poll()) && app.reported.remove()==37);
+        check(p.sample(37000,39000,true)==-2);
+        p.seek(9000);queue.tick(p,false,p.sample(9400,40000,false));queue.finish(p,false);waitWriter(app);
+        check("42/811/9".equals(FeedSocket.sent.poll()) && app.reported.remove()==9);
+        video.cid="812";p=new WatchPoint(account,video);queue.begin(p);
+        FeedSocket.hold=true;queue.tick(p,true,p.sample(10000,1,false));
+        check("42/812/10".equals(FeedSocket.sent.poll(2,TimeUnit.SECONDS)));
+        queue.busy(p);waitWriter(app);FeedSocket.hold=false;
+        queue.finish(p,true);waitWriter(app);
+        check("42/812/-1".equals(FeedSocket.sent.poll()) && app.reported.remove()==-1);
+        p=new WatchPoint(account,video);queue.begin(p);
+        queue.tick(p,false,p.sample(43000,1000,false));queue.reset();queue.finish(p,true);
+        waitWriter(app);check(FeedSocket.sent.isEmpty());
+        p=new WatchPoint(account,video);queue.begin(p);
+        FeedSocket.fail=true;queue.tick(p,true,p.sample(41000,41000,false));waitWriter(app);
+        check("42/812/41".equals(FeedSocket.sent.poll()) && app.reported.isEmpty());
+        FeedSocket.fail=false;queue.finish(p,false);waitWriter(app);
+        check("42/812/41".equals(FeedSocket.sent.poll()) && app.reported.remove()==41);
+        check(!LogBook.read().contains(AccountTest.session) && !LogBook.read().contains(AccountTest.key));
+        p=new WatchPoint(account,video);queue.begin(p);
+        queue.tick(p,false,p.sample(10000,10000,false));
+        queue.tick(p,false,p.sample(40000,40000,false));queue.finish(p,false);waitWriter(app);
+        check("42/812/40".equals(FeedSocket.sent.poll()) && FeedSocket.sent.isEmpty() && app.reported.remove()==40);
+        check(RecordStore.watchData==null);
+        System.out.println("PASS / guest, resume without play, buffer priority, pause, rewind, complete, account reset and failure");
+    }
+    private void authenticated(boolean finish)throws Exception{
+        supported=true;
+        engine=(Player)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Player.class},this);
+        Manager.player=engine;
+        VideoInfo v=new VideoInfo();v.aid="42";v.cid="812";v.seconds="317";
+        BiliBerry app=new BiliBerry();
+        app.account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
+        Playback view=new Playback(app,2,false,v);
+        Thread t=new Thread(view);t.setDaemon(true);t.start();
+        expect("realize");expect("control:VideoControl");expect("prefetch");
+        expect("display:"+VideoControl.USE_GUI_PRIMITIVE);expect("setDisplaySize");expect("setVisible");expect("start");
+        check(FeedSocket.sent.isEmpty());
+        listener.playerUpdate(engine,PlayerListener.BUFFERING_STARTED,null);
+        time=12000000;
+        view.keyChar(' ',0,0);expect("stop");
+        Thread.sleep(50);check(FeedSocket.sent.isEmpty());
+        listener.playerUpdate(engine,PlayerListener.BUFFERING_STOPPED,null);
+        check("42/812/12".equals(FeedSocket.sent.poll(3,TimeUnit.SECONDS)));
+        view.keyChar(' ',0,0);expect("start");
+        time=18500000;
+        if(finish)listener.playerUpdate(engine,PlayerListener.END_OF_MEDIA,null);else view.cancel();
+        expect("removePlayerListener");expect("close");t.join(3000);waitWriter(app);
+        check(("42/812/"+(finish?-1:18)).equals(FeedSocket.sent.poll()) && FeedSocket.sent.isEmpty());
+        check(!t.isAlive() && RecordStore.watchData==null && MediaConnection.cancelled);
+    }
     public static void main(String[] args) throws Exception {
         for(int m=0;m<2;m++) {
             for (int n=0;n<2;n++) {
@@ -203,7 +308,8 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
-        controls();
-        System.out.println("PASS / 14 playback scenarios / 53 pauses / resume, seek, denied seek, completion and cancel");
+        controls();history();
+        new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);
+        System.out.println("PASS / 16 playback scenarios / 55 pauses / resume, seek, denied seek, completion and cancel");
     }
 }

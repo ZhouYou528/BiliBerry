@@ -212,6 +212,18 @@ final class FeedSocket implements Runnable {
             Change.response(client.getInputStream());
         }finally{drop();}
     }
+    void reportHistory(Account account,String aid,String cid,int second)throws IOException{
+        if(image || !ApiTLS.HOST.equals(host))throw new IOException("route");
+        synchronized(this){check();deadline=System.currentTimeMillis()+15000L;}
+        start();
+        try{
+            account.token();open();check();
+            OutputStream out=client.getOutputStream();
+            byte[] request=Change.history(account,aid,cid,second);
+            check();out.write(request);out.flush();
+            Change.response(client.getInputStream());
+        }finally{drop();}
+    }
     void accountPage(Account account,Catalog page)throws IOException{
         if(!ApiTLS.HOST.equals(host))throw new IOException("route");
         String path=account.path(page);

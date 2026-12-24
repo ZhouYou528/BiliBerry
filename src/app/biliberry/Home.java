@@ -16,6 +16,7 @@ final class Home extends MainScreen {
     }
     void start(){launched=true;panel.resume();}
     void pauseFeed(){panel.suspend();}
+    void historySaved(){panel.historySaved();}
     Catalog catalog(){return panel.catalog();}
     void offer(String version){panel.offer(version);}
     void resetFeed(){panel.resetFeed();}

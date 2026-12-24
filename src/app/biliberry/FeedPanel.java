@@ -15,7 +15,13 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private final FeedLayout layout;
     private GridView grid;
     private int pageStart,hotStart,target=-1,fillLeft;
-    private boolean searchPaint;
+    private boolean searchPaint,historyDirty;
+    void historySaved(){
+        if(mode()!=Catalog.HISTORY)return;
+        historyDirty=true;
+        if(shown && !menuOpen && pageStart==0 && pending==null && failed==null)
+            request(Catalog.HISTORY,"",1);
+    }
     private int hotStyle;
     private boolean videoPage(Catalog c){return !child && c!=null && c.mode!=Catalog.FOLDERS;}
     private int style(){return videoPage(current)?layout.style():0;}
@@ -113,6 +119,9 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(picker && app.account==null){
             current=pending=null;failed=new Catalog(scope,aid,1);message("登录失效，请按 Back 返回并重新扫码");return;
         }
+        if(historyDirty && mode()==Catalog.HISTORY){
+            request(Catalog.HISTORY,"",1);return;
+        }
         if(pending==null && current!=null && revision!=app.savedRevision() && (current.mode==Catalog.LATER ||
             current.mode==Catalog.FOLDERS || current.mode==Catalog.FAVORITES || current.discussion())){
             revision=app.savedRevision();request(current.mode,current.query,videoPage(current)?1:current.page);return;
@@ -155,6 +164,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     void request(int mode,String query,int number){load(mode,query,number,-1,3);}
     private void load(int mode,String query,int number,int focus,int budget){
         if(number<1 || number>999)return;
+        if(number==1)historyDirty=false;
         if(Catalog.personal(mode) && app.account==null){
             if(child)message("登录已失效，请返回首页重新扫码");else{afterLogin=mode;login();}
             return;
@@ -620,7 +630,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         g.setColor(Pink.WHITE);g.fillRoundRect(25,24,33,21,7,7);
         rect(g,32,30,4,9,Pink.MAIN);rect(g,47,30,4,9,Pink.MAIN);
         text(g,"BiliBerry",73,16,147,brand,ROSE);
-        int end=app.account==null?w-20:accountStart()-14;
+        int end=app.account==null?w-30:accountStart()-28;
         pill(g,223,11,end-223,42,FAINT);
         g.setColor(MUTED);
         g.drawRoundRect(239,22,16,16,16,16);g.drawRoundRect(240,23,14,14,14,14);

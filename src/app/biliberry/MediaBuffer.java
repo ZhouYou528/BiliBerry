@@ -196,6 +196,11 @@ final class MediaBuffer implements SourceStream,Runnable {
         if(closed || position<first || position>end)return 0;
         return (int)(1000L*end/size);
     }
+    // A cached tail needs no further network reads. A probe outside this window has no slack.
+    synchronized boolean spare(boolean alreadyAllowed){
+        if(!ready || closed || failure!=null || position<first || position>end)return false;
+        return end==size || end-position>=(alreadyAllowed?256:384)*1024;
+    }
     synchronized int ahead(){
         return closed || position<first || position>end?0:(end-position)/1024;
     }

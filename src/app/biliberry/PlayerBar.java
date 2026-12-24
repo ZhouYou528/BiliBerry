@@ -44,7 +44,7 @@ final class PlayerBar extends BerryField {
         boolean change=now!=second || paused!=pause || loaded!=buffer || played/3!=position/3;
         if(note.length()!=0 && System.currentTimeMillis()>=until){note="";change=true;}
         second=now;paused=pause;played=position;loaded=buffer;
-        text.advance(ms);
+        text.advance(ms,pause || waiting);
         if(change)invalidate();
     }
     void buffering(boolean active){if(active!=waiting){waiting=active;invalidate();}}

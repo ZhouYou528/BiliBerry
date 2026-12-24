@@ -22,6 +22,14 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private final boolean nativeWindow;
     private final String route;
     private final VideoInfo online;
+    private final WatchPoint point;
+    private volatile boolean spare;
+    boolean animating(){return !buffering && !menuOpen && !cancelled;}
+    boolean spare(){return spare && animating();}
+    private void priority(){
+        spare=false;
+        if(point!=null)app.watch.busy(point);
+    }
     private LoadingPanel loadingPanel;
     private final LabelField status;
     private volatile RemoteSource remote;
@@ -57,6 +65,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         this.mode = mode;
         this.nativeWindow = nativeWindow;
         this.online=online;this.resume=resume;
+        point=online==null?null:new WatchPoint(app.account,online);
         route = online!=null?"360p":(mode==0?"A":"B") + (nativeWindow?" / NATIVE":" / STD");
         // Keep the status label stable across pause and resume to avoid a
         // relayout while the decoder switches to a still frame.
@@ -93,7 +102,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     boolean setOverlay(int height){
         return surface!=null && surface.overlay(height);
     }
-    void redrawOverlay(){if(surface!=null)surface.redraw();}
+    void redrawOverlay(int y,int height){if(surface!=null)surface.redraw(y,height);}
     void menuVisible(boolean open){
         synchronized(gate){menuOpen=open;gate.notifyAll();}
         if(bar==null || cancelled || !displaying)return;
@@ -168,7 +177,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     public void playerUpdate(Player player, String event, Object extra) {
         synchronized(gate) {
             if (PlayerListener.END_OF_MEDIA.equals(event)) ended=true;
-            else if(PlayerListener.BUFFERING_STARTED.equals(event))buffering=true;
+            else if(PlayerListener.BUFFERING_STARTED.equals(event)){buffering=true;priority();}
             else if(PlayerListener.BUFFERING_STOPPED.equals(event))buffering=false;
             else if (PlayerListener.ERROR.equals(event)) asyncError=String.valueOf(extra);
             else if (PlayerListener.DEVICE_UNAVAILABLE.equals(event)) asyncError="device unavailable";
@@ -210,10 +219,12 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         if(end<2 || remote.stream.getSeekType()!=javax.microedition.media.protocol.SourceStream.RANDOM_ACCESSIBLE){
             seekStatus("不支持跳转");return false;
         }
+        priority();
         int target=Math.min(end-1,Math.max(0,seconds));
         try{
             long reached=player.setMediaTime(target*1000000L);
             if(reached<0){seekStatus("未能跳转");return false;}
+            point.seek(reached/1000L);
             lastSecond=(int)(reached/1000000L);
             seekStatus(VideoInfo.clock(lastSecond)+" / "+online.duration());
             return true;
@@ -225,7 +236,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     // One pending repaint at most. Never call the decoder from a paint method.
     private void update(Player p,long now,final boolean pause,boolean force){
         if(remote==null || bar==null || cancelled || (!force && (queued || now<nextUpdate)))return;
-        nextUpdate=now+(bar.moving() && !pause?100L:500L);
+        nextUpdate=now+(bar.moving() && !pause?250L:500L);
         if(!pause || pausedAt<0 || force){
             long us=-1L;
             try{us=p.getMediaTime();}catch(RuntimeException unsupported){}
@@ -234,6 +245,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
         final long ms=pausedAt;
         final int buffer=remote.stream.buffered();
+        spare=!buffering && remote.stream.spare(spare);
+        app.watch.tick(point,spare && !buffering && CoverCache.room(),point.sample(ms,now,pause));
         queued=true;
         app.invokeLater(new Runnable(){
             public void run(){
@@ -251,7 +264,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             boolean next;int jump,to;
             synchronized(gate) {
                 if (!cancelled && !ended && asyncError==null && (wantPause || menuOpen)==paused && seekBy==0 && seekTo<0)
-                    gate.wait(bar!=null && bar.moving() && !paused?100:250);
+                    gate.wait(250);
                 if (cancelled) return;
                 if (asyncError!=null) throw new Exception(asyncError);
                 if (ended) return;
@@ -297,6 +310,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         Player p=null;
         long start=System.currentTimeMillis();
         long url=start,buffered=start;
+        if(point!=null)app.watch.begin(point);
         try {
             if (cancelled) return;
             LogBook.note("PLAYER "+route+" OPEN");
@@ -392,6 +406,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 if (source!=null) detail+=" / "+source.stream.summary();
             }
         } finally {
+            if(point!=null && startedAt>0 && p!=null && !ended){
+                int last=second(p);
+                if(last>0)point.sample(last*1000L,System.currentTimeMillis(),true);
+            }
             if(remote!=null){
                 remote.disconnect();
                 LogBook.note("MEDIA "+state+" / "+remote.stream.summary());
@@ -401,6 +419,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 try { p.removePlayerListener(this); } catch (Throwable e) { LogBook.failure(route+" LISTENER",e); }
                 try { p.close(); } catch (Throwable e) { LogBook.failure(route+" CLOSE",e); }
             }
+            if(point!=null)app.watch.finish(point,startedAt>0 && "END".equals(state));
             if (in!=null) try { in.close(); } catch (Exception e) { LogBook.failure(route+" INPUT",e); }
             if (source!=null) source.disconnect();
             if(!state.equals("ERR"))LogBook.note("PLAYER "+route+" "+state+" / "+stage);

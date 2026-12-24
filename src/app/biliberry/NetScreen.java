@@ -125,6 +125,12 @@ final class NetScreen extends MainScreen implements FeedTarget {
         if(detailRequest!=null){detailRequest.cancel();detailRequest=null;}
         if(panel.info!=null)panel.info.forget();
     }
+    void synced(String aid,String cid,int progress){
+        VideoInfo v=panel.info;
+        if(closed || v==null || !v.aid.equals(aid) || !v.cid.equals(cid))return;
+        cloudProgress(v.id,cid,progress);
+        panel.resume=resume(v);panel.refreshPicture();
+    }
     void played(String result){
         if(!closed && panel.info!=null){
             panel.resume=resume(panel.info);panel.result(result);

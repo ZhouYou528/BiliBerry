@@ -14,6 +14,7 @@ public final class LiveStartupTest {
         try{
             app.begin();
             require(view.ready.await(42,TimeUnit.SECONDS) && view.info!=null);
+            require(AuthData.id(view.info.aid) && AuthData.id(view.info.cid));
             media=new MediaConnection(view.info,new Playback());
             int size=media.resolve();
             require(size>32 && Connector.opens==1);

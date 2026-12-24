@@ -68,6 +68,16 @@ public final class SocialTest {
             ok(req.contains("Cookie: SESSDATA="+AccountTest.session+"; bili_jct="+key+"\r\n"));
             reject(()->change.request(user));
         }
+        for(int second:new int[]{0,36,-1}){
+            String upload=new String(Change.history(user,"42","88",second),"UTF-8");
+            ok(upload.startsWith("POST /x/v2/history/report HTTP/1.1\r\nHost: api.bilibili.com\r\n"));
+            ok(upload.endsWith("\r\n\r\naid=42&cid=88&progress="+second+"&csrf="+key));
+            ok(upload.contains("Cookie: SESSDATA="+AccountTest.session+"; bili_jct="+key+"\r\n"));
+        }
+        reject(()->Change.history(user,"42","8&csrf=bad",56));
+        reject(()->Change.history(user,"0","88",10));
+        reject(()->Change.history(user,"42","88",-2));
+        reject(()->Change.history(new Account(nav,"test",""),"42","88",0));
         Change comment=new Change(Change.COMMENT,"42","","","");
         ok(!comment.prepare("   ") && !comment.prepare(new String(new char[201]).replace('\0','a')));
         reject(()->comment.request(user));

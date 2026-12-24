@@ -22,6 +22,7 @@ public final class LivePartsTest {
             initial.begin();
             require(first.ready.await(42,TimeUnit.SECONDS) && first.info!=null && first.info.multipart);
             VideoInfo second=first.info.select(1);
+            require(AuthData.id(second.aid) && first.info.aid.equals(second.aid) && AuthData.id(second.cid));
             require(!first.info.cid.equals(second.cid) && second.index==1 && second.partTitle().length()>0);
             initial.cancel();first.info.forget();
             reopen=new Inquiry(again,false,id,second.cid);reopen.begin();

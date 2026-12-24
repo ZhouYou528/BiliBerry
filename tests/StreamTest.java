@@ -103,6 +103,17 @@ public final class StreamTest {
     static void exercise()throws Exception{
         byte[] bytes=new byte[2100007];new Random(42).nextBytes(bytes);
         System.arraycopy("ftyp".getBytes("UTF-8"),0,bytes,4,4);
+        MediaBuffer priority=MediaBuffer.online(new Memory(bytes),bytes.length);
+        ok(!priority.spare(false));
+        priority.prime();
+        for(int i=0;i<100 && priority.ahead()<448;i++)Thread.sleep(10);
+        synchronized(priority){
+            ok(priority.ahead()==448 && priority.spare(false));
+            priority.seek(100*1024);ok(!priority.spare(false) && priority.spare(true));
+            priority.seek(220*1024);ok(!priority.spare(true));
+            priority.seek(1200*1024);ok(!priority.spare(true));
+        }
+        priority.shutdown();ok(!priority.spare(true));
         Memory p=new Memory(bytes);p.failOnce=true;
         MediaBuffer b=new MediaBuffer(p,bytes.length,8192);
         try{
@@ -121,7 +132,7 @@ public final class StreamTest {
                 off+=n;
             }
             ok(b.read(dest,0,1)==-1 && b.tell()==bytes.length && p.opens==2);
-            ok(b.buffered()==1000 && b.ahead()==0);
+            ok(b.buffered()==1000 && b.ahead()==0 && b.spare(false));
             Random r=new Random(333);
             for(int i=0;i<400;i++){
                 int x=r.nextInt(bytes.length-2000);

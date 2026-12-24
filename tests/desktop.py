@@ -16,6 +16,10 @@ def compile_test(folder, javac, api, root, call):
             public static final long NON_FOCUSABLE=0;
             private int width,height;
             public Field(){} public Field(long flags){}
+            public int redraws,rows;
+            protected void invalidate(int x,int y,int w,int h){
+                if(y<0 || h<=0 || getHeight()>0 && y+h>getHeight())throw new AssertionError();redraws++;rows=h;
+            }
             public void setBackground(Object b){}
             protected void setExtent(int w,int h){width=w;height=h;}
             public int getWidth(){return width;} public int getHeight(){return height;}
@@ -27,7 +31,7 @@ def compile_test(folder, javac, api, root, call):
             public java.util.ArrayList<Field> children=new java.util.ArrayList<Field>();
             public void add(Field f,int x,int y){if(x!=0||y!=0)throw new AssertionError();children.add(f);}
             public void delete(Field f){if(!children.remove(f))throw new AssertionError();}
-            public int redraws; public void invalidate(){redraws++;}
+
         }''',
         'net.rim.device.api.ui.container.AbsoluteFieldManager':'public class AbsoluteFieldManager extends net.rim.device.api.ui.Manager {}',
         'net.rim.device.api.ui.container.ComponentCanvas':'''public class ComponentCanvas extends AbsoluteFieldManager {
@@ -103,6 +107,22 @@ def compile_test(folder, javac, api, root, call):
             public static Player createPlayer(java.io.InputStream in,String type){mode=0;return player;}
             public static Player createPlayer(javax.microedition.media.protocol.DataSource s){last=s;mode=1;return player;}
         }''',
+        'app.biliberry.FeedSocket':'''final class FeedSocket {
+            boolean timeout;
+            static volatile boolean hold,fail;
+            static volatile int cancelled;
+            static final java.util.concurrent.BlockingQueue<String> sent=new java.util.concurrent.LinkedBlockingQueue<String>();
+            volatile boolean stopped;
+            FeedSocket(String h,boolean image){if(image || !h.equals(ApiTLS.HOST))throw new AssertionError();}
+            synchronized void cancel(){stopped=true;notifyAll();}
+            synchronized void reportHistory(Account account,String aid,String cid,int second)throws Exception{
+                Change.history(account,aid,cid,second);
+                sent.add(aid+"/"+cid+"/"+second);
+                while(hold && !stopped)wait(500L);
+                if(stopped){cancelled++;throw new java.io.IOException("cancelled");}
+                if(fail)throw new java.io.IOException("API -111");
+            }
+        }''',
         'app.biliberry.MediaConnection':'''final class MediaConnection extends MediaPipe {
             long firstTLS;
             static volatile boolean cancelled;
@@ -118,6 +138,16 @@ def compile_test(folder, javac, api, root, call):
             void release(){}
         }''',
         'app.biliberry.BiliBerry':'''final class BiliBerry {
+            Account account;
+            final WatchSync watch=new WatchSync(this);
+            final java.util.concurrent.BlockingQueue<Integer> reported=new java.util.concurrent.LinkedBlockingQueue<Integer>();
+            void historySaved(WatchPoint p,int position){reported.add(position);}
+            Runnable frame;int delay,scheduled;
+            int invokeLater(Runnable r,long ms,boolean repeat){
+                if(frame!=null || repeat)throw new AssertionError();
+                frame=r;delay=(int)ms;return ++scheduled;
+            }
+            void frame(){Runnable current=frame;frame=null;current.run();}
             final PlayerPrefs playerPrefs=new PlayerPrefs();
             int menus; void playerSettings(){menus++;}
             int uiTasks;
@@ -138,7 +168,7 @@ def compile_test(folder, javac, api, root, call):
     call(javac,'-encoding','UTF-8','-classpath',api,'-d',folder,*sources,
          root/'src/app/biliberry/LogBook.java',root/'src/app/biliberry/Playback.java',root/'src/app/biliberry/Fixture.java',
          root/'src/app/biliberry/VideoSurface.java',root/'src/app/biliberry/PlayerBar.java',root/'src/app/biliberry/LiveText.java',root/'src/app/biliberry/PlayerPrefs.java',
-         root/'tests/PlaybackTest.java')
+         root/'src/app/biliberry/WatchSync.java',root/'tests/AccountTest.java',root/'tests/PlaybackTest.java')
 
 RMS='''public class RecordStore {
     public static boolean deny;
