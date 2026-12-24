@@ -12,6 +12,10 @@ API=SDK/'net_rim_api.jar'
 RAPC=SDK/'rapc.jar'
 PROGUARD=SDK/'proguard-base.jar'
 NAME='BiliBerry'
+VENDOR='BiliBerry Lab'
+DESCRIPTION='Unofficial Bilibili video client for BlackBerry OS'
+if not __debug__:
+    sys.exit('Run the build and release tools without -O to enable package checks')
 VERS=re.search(r'VERSION = "([0-9.]+)"',(ROOT/'src/app/biliberry/BiliBerry.java').read_text()).group(1)
 OUT=ROOT/'build'
 OUT.mkdir(exist_ok=True)
@@ -83,7 +87,12 @@ def protocol_list(jar):
     return ''.join(n.replace('/','.')+'\n' for n in sorted(names)).encode('ascii')
 
 def check(jad, cod):
-    desc=dict(x.split(': ',1) for x in jad.decode('ascii').splitlines() if ': ' in x)
+    fields=[x.split(': ',1) for x in jad.decode('ascii').splitlines() if x]
+    desc=dict(fields)
+    assert len(fields)==len({key.lower() for key in desc}), 'Duplicate JAD attribute'
+    assert desc['MIDlet-Name']==NAME and desc['MIDlet-Vendor']==VENDOR
+    assert desc['MIDlet-Description']==DESCRIPTION
+    assert desc['MIDlet-Jar-URL']==NAME+'.jar'
     assert desc['RIM-COD-URL']==NAME+'.cod'
     assert desc['MIDlet-Version']==VERS
     assert desc['RIM-COD-Module-Name']==NAME
@@ -91,9 +100,12 @@ def check(jad, cod):
     if cod[:2]==b'PK':
         import io
         with zipfile.ZipFile(io.BytesIO(cod)) as z:
+            assert len(z.namelist())==len(set(z.namelist())), 'Duplicate COD in bundle'
             parts={name:z.read(name) for name in z.namelist()}
     refs=[k for k in desc if k.startswith("RIM-COD-URL")]
-    assert len(refs)==len(parts)
+    suffixes=['' if i==0 else '-'+str(i) for i in range(len(parts))]
+    assert refs==['RIM-COD-URL'+s for s in suffixes]
+    assert [desc[k] for k in refs]==[NAME+s+'.cod' for s in suffixes]
     assert set(parts)==set(desc[k] for k in refs)
     for k in refs:
         name=desc[k]; suffix=k[len('RIM-COD-URL'):]
@@ -140,8 +152,8 @@ if __name__=='__main__':
             z.writestr('protocol.txt',inventory)
             print('Protocol inventory:',len(inventory.splitlines()),'classes, no protocol class initializers.')
         jar=staged
-        d=['MIDlet-Name: '+NAME, 'MIDlet-Version: '+VERS, 'MIDlet-Vendor: BiliBerry Lab',
-           'MIDlet-Description: Wi-Fi API and 360p playback test', 'MIDlet-Jar-URL: '+jar.name,
+        d=['MIDlet-Name: '+NAME, 'MIDlet-Version: '+VERS, 'MIDlet-Vendor: '+VENDOR,
+           'MIDlet-Description: '+DESCRIPTION, 'MIDlet-Jar-URL: '+jar.name,
            'MIDlet-Jar-Size: '+str(jar.stat().st_size), 'MicroEdition-Profile: MIDP-2.0',
            'MicroEdition-Configuration: CLDC-1.1','MIDlet-1: BiliBerry,icon.png,',
            'RIM-MIDlet-Icon-1-1: icon.png','RIM-MIDlet-Icon-Count-1: 1','RIM-MIDlet-Flags-1: 0']

@@ -38,11 +38,20 @@ final class LogBook {
         }catch(Throwable e){storageError=e.getClass().getName();}
         finally{close(db);}
     }
+    private static boolean sensitive(String text){
+        String lower=text.toLowerCase();
+        return lower.indexOf("://")>=0 || lower.indexOf("cookie")>=0 || lower.indexOf("authorization")>=0
+            || lower.indexOf("token")>=0 || lower.indexOf("password")>=0 || lower.indexOf("pin=")>=0
+            || lower.indexOf("imei")>=0 || lower.indexOf("account=")>=0 || lower.indexOf("sessdata")>=0
+            || lower.indexOf("ssid")>=0 || lower.indexOf("user=")>=0 || lower.indexOf("bili_jct")>=0
+            || lower.indexOf("dedeuserid")>=0 || lower.indexOf("qrcode_key")>=0 || lower.indexOf("csrf")>=0;
+    }
     static synchronized void note(String line){
         try{
             load();
             if(line.length()>1024)line=line.substring(0,1021)+"...";
             line=line.replace('\r',' ').replace('\n',' ').replace('\t',' ');
+            if(sensitive(line))line="(redacted)";
             history=trim(history+clock()+" "+line+"\n");
             dirty=true;
         }catch(Throwable ignored){} // A diagnostic must never replace the original failure.
@@ -67,11 +76,7 @@ final class LogBook {
                 message=type.equals(s)?"(no detail)":s;
             }
             if(message.length()>1024)message=message.substring(0,1024);
-            String lower=message.toLowerCase();
-            if(lower.indexOf("://")>=0 || lower.indexOf("cookie")>=0 || lower.indexOf("authorization")>=0
-                || lower.indexOf("token")>=0 || lower.indexOf("password")>=0 || lower.indexOf("pin=")>=0
-                || lower.indexOf("imei")>=0 || lower.indexOf("account=")>=0 || lower.indexOf("sessdata")>=0
-                || lower.indexOf("ssid")>=0 || lower.indexOf("user=")>=0)message="(redacted)";
+            if(sensitive(message))message="(redacted)";
             note("ERROR "+where+" "+type+" / "+message);
             save();
         }catch(Throwable ignored){}

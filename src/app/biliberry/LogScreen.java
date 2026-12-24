@@ -170,7 +170,7 @@ final class LogPanel extends BerryField {
             }
             end=start-1;
         }
-        if(lines.isEmpty())lines.addElement("暂无记录。返回首页按 W 测试联网。");
+        if(lines.isEmpty())lines.addElement("暂无记录。可在高级选项中按 W 测试联网。");
     }
     protected void paint(Graphics g){
         int w=getWidth();

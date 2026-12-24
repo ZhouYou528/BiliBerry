@@ -8,10 +8,12 @@ python3 tools/test.py
 python3 tools/release.py --zip
 ```
 
-构建结果保存在 `build/`，手机安装目录在 `build/install/`。从 1.0.0 起，发行附件命名为 `BiliBerry-版本号.zip`，例如 `BiliBerry-1.0.0.zip`。0.x 版本保留 `-9900` 后缀。发布前检查每个 COD 的文件名、长度和 JAD 中的摘要。
+构建结果保存在 `build/`，手机安装目录在 `build/install/`。从 1.0.0 起，发行附件命名为 `BiliBerry-版本号.zip`，例如 `BiliBerry-1.0.0.zip`。0.x 版本保留 `-9900` 后缀。构建和打包时会核对应用标识、模块顺序、文件名、长度和 JAD 中的摘要。请使用默认 Python 模式，避免 `-O` 关闭断言。
 
 | 可选联网测试 | 验证内容 |
 | --- | --- |
+| `python3 tools/test.py --live` | 公共视频详情及 API 证书 |
+| `python3 tools/test.py --media` | 360p MP4 文件头、HTTP 206 和非零偏移读取 |
 | `python3 tools/test.py --covers` | 9 张网格小图和详情大图 |
 | `python3 tools/test.py --catalog` | 热门、评论和中英文搜索分页 |
 | `python3 tools/test.py --social` | 匿名检查头像、视频统计、相关视频、楼中楼和两段弹幕 |
@@ -24,7 +26,7 @@ python3 tools/release.py --zip
 
 ## 发布无线更新
 
-主分支存放源码，`ota` 分支存放安装文件和版本清单，Releases 提供 ZIP。完成构建、测试和打包后运行 `python3 tools/ota.py`，检查 `build/ota/` 下的新版本目录和 `latest.txt`。将两者一并提交到 `ota` 分支根目录，保留旧版本目录，确保已开始的下载仍可完成。
+主分支存放源码，`ota` 分支存放安装文件和版本清单，Releases 提供 ZIP。完成构建、测试和打包后运行 `python3 tools/ota.py`，检查 `build/ota/` 下的新版本目录和 `latest.txt`。用上一个正式发布的客户端校验新清单和安装文件。将目录与清单一并提交到 `ota` 分支根目录，同步更新 `index.html` 的版本与安装链接。保留旧版本目录，确保已开始的下载仍可完成。
 
 发布后在同版本的构建目录运行 `python3 tools/test.py --ota`。测试通过应用的 TLS 客户端匿名下载新清单、全部 COD 和 JAD，逐个验证长度与 SHA-256。安装界面和系统权限仍需用手机检查。自行派生项目时请同步调整 `Ota.ROOT` 和对应的地址测试。
 

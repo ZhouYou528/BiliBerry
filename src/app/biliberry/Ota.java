@@ -1,6 +1,7 @@
 package app.biliberry;
 
 import java.io.*;
+import java.util.Hashtable;
 import bbl21.bc.crypto.digests.SHA256Digest;
 import bbl21.bc.util.encoders.Hex;
 
@@ -58,18 +59,41 @@ final class Ota {
         if(!digest[index].equals(new String(Hex.encode(sum),"UTF-8")))throw new IOException("digest");
         if(index==size.length-1)checkJad(new String(data,"UTF-8"));
     }
-    private void checkJad(String text)throws IOException{
-        String jad="\n"+text.replace('\r','\n')+"\n";
-        if(jad.indexOf("\nMIDlet-Name: BiliBerry\n")<0 || jad.indexOf("\nMIDlet-Version: "+version+"\n")<0 ||
-            jad.indexOf("\nRIM-COD-Module-Name: BiliBerry\n")<0 || jad.indexOf("://")>=0)throw new IOException("JAD");
-        int from=0;
-        for(int i=0;i<size.length-1;i++){
-            String suffix=i==0?"":"-"+i;
-            from=jad.indexOf("\nRIM-COD-URL",from);
-            if(from<0 || !jad.startsWith("\nRIM-COD-URL"+suffix+": "+name(i)+"\n",from) ||
-                jad.indexOf("\nRIM-COD-Size"+suffix+": "+size[i]+"\n")<0)throw new IOException("JAD modules");
-            from++;
+    // The installer and our validator must see the same field values.
+    private static Hashtable attributes(String text)throws IOException{
+        if(text.indexOf("://")>=0 || text.indexOf('\0')>=0)throw new IOException("JAD");
+        Hashtable fields=new Hashtable();
+        String jad=text.replace('\r','\n')+"\n";
+        int from=0,urls=0,lengths=0;
+        while(from<jad.length()){
+            int end=jad.indexOf('\n',from);
+            String line=jad.substring(from,end);
+            from=end+1;
+            if(line.length()==0)continue;
+            int split=line.indexOf(':');
+            if(split<=0 || split+1>=line.length() || line.charAt(split+1)!=' ')throw new IOException("JAD");
+            String key=line.substring(0,split).toLowerCase();
+            if(!key.equals(key.trim()) || fields.put(key,line.substring(split+2))!=null)throw new IOException("JAD fields");
+            if(key.startsWith("rim-cod-url"))ordered(key,"rim-cod-url",urls++);
+            if(key.startsWith("rim-cod-size"))ordered(key,"rim-cod-size",lengths++);
         }
-        if(jad.indexOf("\nRIM-COD-URL",from)>=0)throw new IOException("JAD extra");
+        if(urls!=lengths)throw new IOException("JAD sizes");
+        return fields;
+    }
+    private static String suffix(int i){return i==0?"":"-"+i;}
+    private static void ordered(String key,String prefix,int index)throws IOException{
+        if(!key.equals(prefix+suffix(index)))throw new IOException("JAD order");
+    }
+    private void checkJad(String text)throws IOException{
+        Hashtable fields=attributes(text);
+        if(!"BiliBerry".equals(fields.get("midlet-name")) || !version.equals(fields.get("midlet-version")) ||
+            !"BiliBerry Lab".equals(fields.get("midlet-vendor")) || !"BiliBerry.jar".equals(fields.get("midlet-jar-url")) ||
+            !"BiliBerry".equals(fields.get("rim-cod-module-name")))throw new IOException("JAD identity");
+        for(int i=0;i<size.length-1;i++){
+            String tail=suffix(i);
+            if(!name(i).equals(fields.get("rim-cod-url"+tail)) ||
+                !String.valueOf(size[i]).equals(fields.get("rim-cod-size"+tail)))throw new IOException("JAD modules");
+        }
+        if(fields.containsKey("rim-cod-url"+suffix(size.length-1)))throw new IOException("JAD extra");
     }
 }

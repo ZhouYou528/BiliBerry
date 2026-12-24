@@ -14,6 +14,12 @@ public final class OtaTest {
         for(byte n:MessageDigest.getInstance("SHA-256").digest(b))s.append(String.format("%02x",n&255));
         return b.length+" "+s+"\n";
     }
+    static void rejectJad(String prefix,int count,String text)throws Exception{
+        byte[] bad=text.getBytes("UTF-8");
+        Ota invalid=new Ota((prefix+line(bad)).getBytes("UTF-8"));
+        try{invalid.check(count,bad);throw new AssertionError("invalid JAD accepted");}
+        catch(IOException expected){checks++;}
+    }
     public static void main(String[] args)throws Exception{
         ok(Ota.ROOT.equals("/ZhouYou528/BiliBerry/ota/"));
         Path p=Paths.get(args[0]);
@@ -26,7 +32,8 @@ public final class OtaTest {
         String prefix=manifest;
         manifest+=line(jad);
         Ota info=new Ota(manifest.getBytes("UTF-8"));
-        ok(info.version.equals(ver) && !info.newer(ver) && info.newer("0.6.0") && !info.newer("1.0.0"));
+        ok(info.version.equals(ver) && !info.newer(ver) && info.newer("0.9.9") && !info.newer("999.999.999"));
+        ok(Ota.versionCode("1.0.0")>Ota.versionCode("0.99.999"));
         ok(Ota.versionCode("0.10.0")>Ota.versionCode("0.9.99"));
         for(String v:new String[]{"1","0.0","-1.0.0","1000.1.1","1.02.3","../1.2.3","1.0.0/","1.0.0\r","1..0"})
             reject(manifest.replace(ver+"\n",v+"\n"));
@@ -41,11 +48,22 @@ public final class OtaTest {
             data[data.length/2]^=1;
             try{info.check(i,data);throw new AssertionError();}catch(IOException expected){checks++;}
         }
-        for(String wrong:new String[]{"Other.cod","../BiliBerry.cod","https://test.invalid/BiliBerry.cod"}){
-            byte[] bad=new String(jad,"UTF-8").replace("BiliBerry.cod",wrong).getBytes("UTF-8");
-            Ota invalid=new Ota((prefix+line(bad)).getBytes("UTF-8"));
-            try{invalid.check(count,bad);throw new AssertionError();}catch(IOException expected){checks++;}
+        String descriptor=new String(jad,"UTF-8").replace("\r\n","\n");
+        byte[] crlf=descriptor.replace("\n","\r\n").getBytes("UTF-8");
+        new Ota((prefix+line(crlf)).getBytes("UTF-8")).check(count,crlf);checks++;
+        for(String wrong:new String[]{"Other.cod","../BiliBerry.cod","https://test.invalid/BiliBerry.cod"})
+            rejectJad(prefix,count,descriptor.replace("BiliBerry.cod",wrong));
+        rejectJad(prefix,count,descriptor.replace("BiliBerry.jar","../Other.jar"));
+        rejectJad(prefix,count,descriptor.replace("BiliBerry Lab","Other"));
+        if(count>1){
+            String first="RIM-COD-URL: BiliBerry.cod",next="RIM-COD-URL-1: BiliBerry-1.cod";
+            rejectJad(prefix,count,descriptor.replace(first,"@first").replace(next,first).replace("@first",next));
         }
+        rejectJad(prefix,count,descriptor.replaceFirst("RIM-COD-Size: [0-9]+","RIM-COD-Size: 1"));
+        rejectJad(prefix,count,descriptor.replace("MIDlet-Version: "+ver,"MIDlet-Version: 0.9.9"));
+        for(String extra:new String[]{"MIDlet-Version: 0.1.0","midlet-name: Other","MIDlet-Jar-URL: Other.jar",
+                "RIM-COD-URL: BiliBerry.cod","rim-cod-url-99: Other.cod","RIM-COD-Size: 1"," RIM-COD-URL: Other.cod"})
+            rejectJad(prefix,count,descriptor+"\n"+extra+"\n");
         System.out.println("PASS / "+checks+" OTA version, path, digest and JAD checks");
     }
 }

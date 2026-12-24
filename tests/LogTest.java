@@ -115,11 +115,19 @@ public class LogTest implements FileConnection,StreamConnection {
         check(LogBook.read().contains("example.Missing 第二行"));
         LogBook.failure("TEST",new IOException("https://example.net/?token=hidden"));
         check(!LogBook.read().contains("hidden"));
+        for(String key:new String[]{"bili_jct","DedeUserID","qrcode_key","csrf","SESSDATA","Cookie","Authorization"}){
+            LogBook.failure("TEST",new IOException(key+"=hidden"));
+            LogBook.note("TEST "+key+"=hidden");
+        }
+        LogBook.save();
+        check(!LogBook.read().contains("hidden") && !new String(RecordStore.data,"UTF-8").contains("hidden"));
+        check(LogBook.read().contains("ERROR TEST java.io.IOException / (redacted)"));
         LogTest file=new LogTest();
         Connector.test=file;
         check(LogExport.save("BiliBerry-1.txt",LogBook.read()).contains("存储卡根目录"));
         check(file.created && file.closed && Connector.path.equals("file:///SDCard/BiliBerry-1.txt"));
         check(file.bytes.toString("UTF-8").contains("example.Missing 第二行\r\n"));
+        check(!file.bytes.toString("UTF-8").contains("hidden"));
         try{LogExport.write("SDCard/BiliBerry-1.txt","different");throw new AssertionError();}
         catch(IOException expected){check(!file.bytes.toString("UTF-8").contains("different"));}
         String latest="BiliBerry-latest.txt";
