@@ -1,0 +1,40 @@
+MIDlet-Name: BiliBerry
+MIDlet-Version: 0.9.5
+MIDlet-Vendor: BiliBerry Lab
+MIDlet-Jar-URL: BiliBerry.jar
+MIDlet-Jar-Size: 0
+MIDlet-Description: Wi-Fi API and 360p playback test
+MicroEdition-Profile: MIDP-2.0
+MicroEdition-Configuration: CLDC-1.1
+MIDlet-1: BiliBerry,icon.png,
+RIM-MIDlet-Icon-Count-1: 1
+RIM-MIDlet-Flags-1: 0
+Manifest-Version: 1.0
+RIM-COD-URL: BiliBerry.cod
+RIM-COD-Size: 81424
+RIM-COD-Creation-Time: 1798136163
+RIM-COD-Module-Name: BiliBerry
+RIM-COD-Module-Dependencies: net_rim_cldc,net_rim_barcodelib
+RIM-COD-SHA1: 7d 9d a8 06 5d f8 9f 19 a7 66 69 26 b8 0a 62 3a f4 22 3e 85
+RIM-COD-URL-1: BiliBerry-1.cod
+RIM-COD-Size-1: 72504
+RIM-COD-SHA1-1: 55 e0 20 de a8 95 4f ee c3 8a ba ee 27 4e 3a 3a 03 1a e1 f5
+RIM-COD-URL-2: BiliBerry-2.cod
+RIM-COD-Size-2: 79928
+RIM-COD-SHA1-2: e3 d8 94 c1 86 4b 5f 89 57 04 d7 92 2b df 45 75 8e c9 29 c1
+RIM-COD-URL-3: BiliBerry-3.cod
+RIM-COD-Size-3: 91256
+RIM-COD-SHA1-3: 8e b3 57 bc 61 f2 f7 b8 37 95 de cc 75 ab e0 5e f8 bf 08 83
+RIM-COD-URL-4: BiliBerry-4.cod
+RIM-COD-Size-4: 90532
+RIM-COD-SHA1-4: 41 08 66 1f f7 c7 22 78 15 af 2e 18 db b6 be 53 57 62 65 c8
+RIM-COD-URL-5: BiliBerry-5.cod
+RIM-COD-Size-5: 74460
+RIM-COD-SHA1-5: bf 2e 88 d3 64 7f 64 e7 01 8e ef a4 43 2f c7 ee e8 cf 94 19
+RIM-COD-URL-6: BiliBerry-6.cod
+RIM-COD-Size-6: 60440
+RIM-COD-SHA1-6: 5c 42 a5 da 85 56 68 37 69 80 26 22 a0 cb 49 5e 63 4d 3c 51
+RIM-COD-URL-7: BiliBerry-7.cod
+RIM-COD-Size-7: 32192
+RIM-COD-SHA1-7: 5a d7 a8 94 77 18 cd 65 11 89 6e e3 8a d2 0e 90 88 3d d9 8e
+RIM-MIDlet-Icon-1-1: icon.png
