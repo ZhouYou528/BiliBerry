@@ -12,7 +12,8 @@ final class MediaConnection extends MediaPipe implements Runnable {
     private final VideoInfo video;
     private final Playback view;
     private PlayInfo info;
-    private MediaUrl selected;
+    private static final CdnPreference history=new CdnPreference();
+    private MediaUrl selected,alternate;
     private String etag;
     private boolean ranged;
     long firstTLS;
@@ -93,7 +94,10 @@ final class MediaConnection extends MediaPipe implements Runnable {
                 BBClient session=connect(ApiTLS.HOST);
                 info=PlayInfo.request(session.getInputStream(),session.getOutputStream(),video);
             }else LogBook.note("MEDIA API reused");
-            selected=info.primary;
+            boolean fast=info.backup!=null && history.preferBackup(info.primary.host,info.backup.host,System.currentTimeMillis());
+            selected=fast?info.backup:info.primary;
+            alternate=fast?info.primary:info.backup;
+            if(fast)LogBook.note("MEDIA adaptive backup first");
             LogBook.note("MEDIA API 360p / "+info.bytes+" B / backup "+(info.backup!=null));
             arm(0);
             return info.bytes;
@@ -105,12 +109,18 @@ final class MediaConnection extends MediaPipe implements Runnable {
         for(;;){
             boolean backup=selected==info.backup;
             if(offset==0)view.loading(1,backup?"正在连接备用视频服务器":"正在连接视频服务器");
+            long begin=System.currentTimeMillis();
             try{
                 BBClient c=connect(selected.host);
                 selected.request(c.getOutputStream(),video.id,offset);
                 MediaReply body=new MediaReply(c.getInputStream(),offset,info.bytes,etag);
                 if(etag==null)etag=body.etag();
-                ranged=body.ranges();opened=true;
+                if(!opened && !cancelled && offset==0){
+                    long now=System.currentTimeMillis();
+                    if(now>=begin)history.record(selected.host,now-begin,now);
+                    LogBook.note("MEDIA headers "+(now-begin)+"ms");
+                }
+                ranged=body.ranges();opened=true;alternate=null;
                 arm(0);
                 LogBook.note("MEDIA "+(backup?"backup":"primary")+" / HTTP "+(ranged?"206":"200")+" / offset "+offset);
                 return body;
@@ -119,9 +129,11 @@ final class MediaConnection extends MediaPipe implements Runnable {
                 LogBook.failure("MEDIA "+(backup?"backup":"primary")+" / "+(tls==null?"open":tls.at()),problem);
                 release();
                 // Switch only before consuming any bytes. Never mix different CDNs.
-                if(cancelled || offset!=0 || opened || backup || info.backup==null ||
-                    problem.getMessage().startsWith("CERT") || problem.getMessage().startsWith("CDN 4"))throw problem;
-                selected=info.backup;
+                if(offset!=0 || opened || problem.getMessage().startsWith("CERT") ||
+                    problem.getMessage().startsWith("CDN 4"))throw problem;
+                if(!cancelled || timeout)history.record(selected.host,-1,System.currentTimeMillis());
+                if(cancelled || alternate==null)throw problem;
+                selected=alternate;alternate=null;
             }
         }
     }

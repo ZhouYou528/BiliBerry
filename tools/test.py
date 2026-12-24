@@ -37,9 +37,10 @@ with tempfile.TemporaryDirectory() as folder:
     w=Path(folder)
     jar=OUT/'client.jar'
     call(HOME/'bin/javac','-encoding','UTF-8','-classpath',jar,'-d',w,
-         ROOT/'tests/OtaTest.java',ROOT/'tests/MetadataTest.java',ROOT/'tests/AccountTest.java',ROOT/'tests/LiveApiTest.java',ROOT/'tests/TlsProfileTest.java',
+         ROOT/'tests/SocialTest.java',ROOT/'tests/OtaTest.java',ROOT/'tests/MetadataTest.java',ROOT/'tests/AccountTest.java',ROOT/'tests/LiveApiTest.java',ROOT/'tests/TlsProfileTest.java',
          ROOT/'tests/ClientLayoutTest.java')
     cp=os.pathsep.join(map(str,[w,jar]))
+    call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.SocialTest')
     call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.OtaTest',OUT)
     call(HOME/'bin/java','-cp',cp,'app.biliberry.MetadataTest',ROOT/'tests/api-checked.der')
     call(HOME/'bin/java','-cp',cp,'app.biliberry.TlsProfileTest',OUT/(OUT/'reference.txt').read_text(),ROOT/'tests/api-checked.der')
@@ -68,6 +69,9 @@ if '--startup' in sys.argv:
 if '--account' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LiveAccountTest')
+if '--social' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveSocialTest')
 if '--parts' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LivePartsTest')

@@ -1,0 +1,81 @@
+package app.biliberry;
+
+import java.io.*;
+
+/** One six-minute segment. Sample ordinary text only, without retaining the protobuf or sender IDs. */
+final class Danmaku {
+    private final InputStream stream;
+    private final byte[] text=new byte[256];
+    private final Item[] slots=new Item[36];
+    private int pos,end=1024*1024;
+    private Danmaku(InputStream in){stream=in;}
+    private int next()throws IOException{
+        if(pos>=end)throw new IOException("segment boundary");
+        int value=stream.read();
+        if(value<0)throw new IOException("segment truncated");
+        pos++;return value;
+    }
+    private int number(int first)throws IOException{
+        int b=first,n=b&127;
+        for(int shift=7;(b&128)!=0;shift+=7){
+            if(shift>28)throw new IOException("segment overflow");
+            b=next();
+            if(shift==28 && b>7)throw new IOException("segment overflow");
+            n|=(b&127)<<shift;
+        }
+        return n;
+    }
+    private int length()throws IOException{
+        int n=number(next());
+        if(n>end-pos)throw new IOException("segment length");
+        return n;
+    }
+    private void skip(int tag)throws IOException{
+        if(tag<8)throw new IOException("segment field");
+        int wire=tag&7;
+        if(wire==0){
+            for(int i=0;i<10;i++)if(next()<128)return;
+            throw new IOException("segment varint");
+        }
+        int n=wire==1?8:wire==2?length():wire==5?4:-1;
+        if(n<0)throw new IOException("segment type");
+        while(n-->0)next();
+    }
+    private void element(int start)throws IOException{
+        int n=length(),outer=end;end=pos+n;
+        int ms=0,mode=1,size=0;
+        while(pos<end){
+            int tag=number(next());
+            if(tag==16)ms=number(next());
+            else if(tag==24)mode=number(next());
+            else if(tag==58){
+                int count=length();
+                size=count<=text.length?count:0;
+                for(int i=0;i<count;i++){
+                    int b=next();
+                    if(i<size)text[i]=(byte)b;
+                }
+            }else skip(tag);
+        }
+        end=outer;
+        int seconds=ms/1000;
+        if(seconds<start || seconds>=start+360 || mode<1 || mode>5 || size==0)return;
+        int slot=(seconds-start)/10;
+        if(slots[slot]!=null)return;
+        String content=Item.plain(new String(text,0,size,"UTF-8"));
+        if(content.length()==0)return;
+        Item item=new Item();item.second=seconds;item.owner=VideoInfo.clock(seconds);item.title=content;
+        slots[slot]=item;
+    }
+    static void read(InputStream in,Catalog page)throws IOException{
+        Danmaku decoder=new Danmaku(in);
+        int b;
+        while((b=in.read())>=0){
+            if(++decoder.pos>decoder.end)throw new IOException("segment size");
+            int tag=decoder.number(b);
+            if(tag==10)decoder.element((page.page-1)*360);
+            else decoder.skip(tag);
+        }
+        for(int i=0;i<36;i++)if(decoder.slots[i]!=null)page.items[page.count++]=decoder.slots[i];
+    }
+}

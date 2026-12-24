@@ -13,7 +13,27 @@ final class NetScreen extends MainScreen implements FeedTarget {
     private boolean closed,offline;
     private FeedTask preview;
     private Bitmap detailImage;
-    private final String listPicture;
+    private String listPicture,previousId,previousCid,previousPicture;
+    void visit(Item target){
+        if(active!=null || closed || panel.info==null)return;
+        previousId=panel.id;previousCid=panel.info.cid;previousPicture=panel.info.picture;
+        panel.id=target.bv;listPicture=target.picture;
+        preferred=target.watchCid.length()==0?WatchBook.latest(target.bv):target.watchCid;
+        retry(false);
+    }
+    void action(char k){
+        VideoInfo v=panel.info;
+        if(v==null)return;
+        if(k=='v')app.browse(Catalog.RELATED,v.id);
+        else if(k=='n')app.browse(Catalog.DANMAKU,v.cid+"/"+v.seconds);
+        else if(k=='i')panel.describe();
+        else if(k=='f')app.browse(Catalog.FOLDERS,v.aid);
+        else if(k=='c')comments();
+        else if(k=='o'||k=='a'||k=='z'||k=='y'){
+            int op=k=='o'?Change.QUEUE:k=='a'?Change.LIKE:k=='z'?Change.UNLIKE:Change.COIN;
+            app.write(op,v.aid,"","",v.title);
+        }
+    }
     private boolean hidden;
     private String preferred;
     NetScreen(BiliBerry app,String id,String picture,String cid){
@@ -70,6 +90,12 @@ final class NetScreen extends MainScreen implements FeedTarget {
         }
     }
     void play(){play(false);}
+    void playAt(int second){
+        if(!closed && active==null && panel.info!=null && second>=0 && second<Integer.parseInt(panel.info.seconds)){
+            panel.more=false;panel.refreshPicture();
+            app.stream(this,panel.info,second);
+        }
+    }
     void play(boolean restart){
         if(!closed && active==null && !offline && panel.info!=null)
             app.stream(this,panel.info,restart?0:panel.resume);
@@ -112,6 +138,8 @@ final class NetScreen extends MainScreen implements FeedTarget {
             else return super.keyChar(c,status,time);
             return true;
         }
+        if(panel.info!=null && panel.shortcut(Character.toLowerCase(c)))return true;
+        if(panel.info!=null && panel.more)return super.keyChar(c,status,time);
         if(panel.info!=null && (c=='d'||c=='D')){panel.toggleParts();return true;}
         if(panel.info!=null && (c=='b'||c=='B')){play(true);return true;}
         if(c=='c'||c=='C'){comments();return true;}
@@ -122,9 +150,19 @@ final class NetScreen extends MainScreen implements FeedTarget {
         if(c=='r'||c=='R'||c==13||c==10){retry(offline);return true;}
         return super.keyChar(c,status,time);
     }
+    public boolean onMenu(int instance){
+        if(panel.info==null || panel.picking)return super.onMenu(instance);
+        return panel.shortcut('m');
+    }
     protected void makeMenu(Menu menu,int instance){super.makeMenu(menu,instance);Pink.menu(menu);}
     public boolean onClose(){
         if(panel.picking){panel.toggleParts();return true;}
+        if(panel.more){panel.backMenu();return true;}
+        if(previousId!=null){
+            if(active!=null){active.cancel();active=null;}
+            panel.id=previousId;preferred=previousCid;listPicture=previousPicture;
+            previousId=previousCid=previousPicture=null;retry(false);return true;
+        }
         closed=true;
         clearDetail();
         if(active!=null)active.cancel();
@@ -157,7 +195,65 @@ final class ProgressPanel extends BerryField {
     VideoInfo info;
     NetScreen screen;
     String id=VideoInfo.ID,playStatus="";
-    boolean picking;
+    boolean picking,more;
+    private boolean intro;
+    private int actionIndex,firstLine,lines;
+    private final int[] breaks=new int[65];
+    private static final String SHORTCUTS="ivnfoacyz";
+    private static final String[] LABEL={"视频简介","相关推荐","轻弹幕","收藏管理","稍后再看","点赞","查看评论","投 1 枚币","取消点赞"};
+    void backMenu(){if(intro)intro=false;else more=false;invalidate();}
+    void describe(){
+        intro=more=true;firstLine=lines=0;
+        String s=info.description;
+        int i=0;
+        while(i<s.length() && lines<64){
+            int end=Math.min(i+70,s.length());
+            while(end>i+1 && key.getAdvance(s.substring(i,end))>571)end--;
+            if(s.charAt(end-1)>=0xd800 && s.charAt(end-1)<=0xdbff)end--;
+            if(end<=i)break;
+            breaks[++lines]=i=end;
+        }
+        invalidate();
+    }
+    private void moveAction(int n){
+        if(intro)firstLine=Math.max(0,Math.min(lines-8,firstLine+n));
+        else actionIndex=Math.max(0,Math.min(8,actionIndex+n));
+        invalidate();
+    }
+    boolean shortcut(char k){
+        if(k=='m'){if(more)backMenu();else{more=true;actionIndex=0;invalidate();}return true;}
+        if(intro){
+            if(k=='j'||k=='k'||k==' '||k=='p')moveAction(k=='j'?1:k=='k'?-1:k==' '?8:-8);
+            else if(k=='i'||k==10||k==13)backMenu();
+            else return false;
+            return true;
+        }
+        if(more && (k=='j'||k=='k')){moveAction(k=='j'?1:-1);return true;}
+        if(more && (k==10||k==13))k=SHORTCUTS.charAt(actionIndex);
+        int at=SHORTCUTS.indexOf(k);
+        if(at<0 || (!more && (k=='y'||k=='z')))return false;
+        actionIndex=at;invalidate();screen.action(k);return true;
+    }
+    private void actions(Graphics g){
+        head(g,intro?"视频简介":"更多操作");
+        text(g,info.title,23,80,593,med,Pink.INK);
+        text(g,info.views+"    赞 "+info.likes+"    收藏 "+info.favorites+"    评论 "+info.replies,
+            24,124,592,small,Pink.SECOND);
+        if(intro){
+            if(lines==0)text(g,"暂无简介",26,168,580,key,Pink.SECOND);
+            for(int n=firstLine;n<Math.min(firstLine+8,lines);n++)
+                text(g,info.description.substring(breaks[n],breaks[n+1]),26,168+(n-firstLine)*32,586,key,Pink.INK);
+            foot(g,"J 下   K 上   P / 空格 翻页   Back 返回");return;
+        }
+        for(int i=0;i<9;i++){
+            int x=20+i%3*203,y=170+i/3*86;
+            boolean chosen=i==actionIndex;
+            card(g,x,y,194,74,chosen?Pink.FOCUS:Pink.WHITE,chosen?Pink.MAIN:Pink.LINE);
+            text(g,SHORTCUTS.substring(i,i+1).toUpperCase(),x+16,y+22,35,key,Pink.WINE);
+            text(g,LABEL[i],x+54,y+22,134,key,Pink.INK);
+        }
+        foot(g,"J 下一个   K 上一个   回车 选择   M / Back 返回");
+    }
     int cursor,resume;
     private int top;
     void toggleParts(){
@@ -170,12 +266,14 @@ final class ProgressPanel extends BerryField {
         invalidate();
     }
     protected boolean navigationMovement(int dx,int dy,int status,int time){
+        if(more){moveAction(dy!=0?(dy>0?1:-1)*(intro?1:3):dx>0?1:-1);return true;}
         if(!picking)return false;
         if(dy!=0)movePart(dy>0?1:-1);
         else if(dx!=0)movePart(dx>0?7:-7);
         return true;
     }
     protected boolean navigationClick(int status,int time){
+        if(more)return shortcut((char)13);
         if(picking){screen.choosePart(cursor);return true;}
         if(info==null)return false;
         screen.play();return true;
@@ -192,6 +290,14 @@ final class ProgressPanel extends BerryField {
                 }
                 return true;
             }
+            if(more){
+                if(y<75)backMenu();
+                else if(intro)moveAction(y<255?-7:7);
+                else if(x>=20 && x<629 && y>=170 && y<428 && (x-20)%203<194 && (y-170)%86<74)
+                    shortcut(SHORTCUTS.charAt((y-170)/86*3+(x-20)/203));
+                return true;
+            }
+            if(y>=378 && y<436 && x>=450){shortcut('m');return true;}
             if(y>=312 && y<375){
                 if(x>=456)screen.comments();
                 else if(info.multipart && x>=286)toggleParts();
@@ -208,7 +314,7 @@ final class ProgressPanel extends BerryField {
     void refreshPicture(){invalidate();}
     void result(String message){playStatus=message;invalidate();}
     void show(int stage,VideoInfo data,String failure,long ms){
-        step=stage;info=data;error=failure;elapsed=ms;picking=false;
+        step=stage;info=data;error=failure;elapsed=ms;picking=more=intro=false;
         resume=data==null?0:WatchBook.position(data);
         invalidate();
     }
@@ -300,6 +406,7 @@ final class ProgressPanel extends BerryField {
         foot(g,"J 下   K 上   回车 选择   P / 空格 翻页   Back 返回");
     }
     protected void paint(Graphics g){
+        if(more){actions(g);return;}
         if(picking){parts(g,getWidth());return;}
         if(local){paintLocal(g);return;}
         int w=getWidth();head(g,"Wi-Fi   /   v"+BiliBerry.VERSION);
@@ -336,9 +443,11 @@ final class ProgressPanel extends BerryField {
             card(g,460,315,160,58,Pink.WHITE,Pink.LINE);
             text(g,"C   评论",495,332,119,key,Pink.INK);
             String line=playStatus.length()>0?playStatus:info.multipart?info.partTitle():"360p     /     Wi-Fi";
-            text(g,line,24,392,w-48,small,Pink.SECOND);
-            foot(g,info.multipart?"回车 播放   B 从头   D 选集   C 评论   R 刷新   L 日志   Back 返回":
-                "回车 播放   B 从头   C 评论   R 刷新   L 日志   Back 返回");
+            text(g,line,24,392,w-220,small,Pink.SECOND);
+            card(g,460,382,160,47,Pink.FOCUS,Pink.LINE);
+            text(g,"M   更多",495,392,118,key,Pink.WINE);
+            foot(g,info.multipart?"回车 播放   B 从头   D 选集   C 评论   M 更多   R 刷新   Back 返回":
+                "回车 播放   B 从头   C 评论   M 更多   R 刷新   Back 返回");
             return;
         }
         for(int i=0;i<4;i++){

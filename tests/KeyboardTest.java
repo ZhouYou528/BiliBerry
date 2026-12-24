@@ -63,6 +63,63 @@ public final class KeyboardTest {
         n.keyChar('\r',0,0);ok("109".equals(app.opened));
         n.keyChar('C',0,0);ok("34".equals(app.opened));
         n.keyChar('d',0,0);n.keyChar('P',0,0);n.onClose();ok(!view.picking && view.info.index==8);
+        ok(n.onMenu(0) && view.more);
+        n.keyChar('\r',0,0);ok((Boolean)read(view,"intro"));
+        n.onClose();ok(view.more && !(Boolean)read(view,"intro"));
+        n.keyChar('j',0,0);n.keyChar('\r',0,0);ok(("9/"+VideoInfo.ID).equals(app.opened));
+        n.keyChar('N',0,0);ok("11/109/120".equals(app.opened));
+        n.keyChar('F',0,0);ok("6/34".equals(app.opened));
+        n.keyChar('O',0,0);ok(app.change.kind==Change.QUEUE);
+        n.keyChar('Y',0,0);ok(app.change.kind==Change.COIN);
+        n.onClose();ok(!view.more);
+        n.keyChar('A',0,0);ok(app.change.kind==Change.LIKE);
+        n.playAt(92);ok(app.seek==92);n.playAt(120);ok(app.seek==92);
+    }
+    static void social()throws Exception{
+        BiliBerry app=new BiliBerry();Home h=app.home;h.start();
+        app.switchAccount(new Account(AccountTest.nav(),AccountTest.session,AccountTest.key));
+        app.job.complete("{\"item\":[]}");
+        press(h,"i");
+        ok(app.job.page.mode==Catalog.STATS);
+        LoginScreen profile=app.screen;
+        app.job.complete("{\"following\":1,\"follower\":9,\"dynamic_count\":11}");
+        ((ProfilePanel)profile.field).paint(new net.rim.device.api.ui.Graphics());
+        profile.keyChar('r',0,0);ok(app.job.page.mode==Catalog.STATS);
+        profile.keyChar('J',0,0);profile.keyChar('K',0,0);profile.keyChar('\r',0,0);
+        ok(app.screen==null && app.job.page.mode==Catalog.LATER);
+        app.job.complete("{\"list\":[{\"aid\":42,"+AccountTest.video+"}]}");
+        press(h,"x");ok(app.change.kind==Change.UNQUEUE && app.change.aid.equals("42"));
+        WriteScreen w=app.form;w.keyChar('y',0,0);w.onClose();ok(FeedSocket.submits==0);
+        Home picker=new Home(app,Catalog.FOLDERS,"42");picker.start();app.job.complete(AccountTest.folders);
+        press(picker,"\r");ok(app.change.kind==Change.ADD && app.change.root.equals("234"));
+        w=app.form;w.tap(70);w.tap(70);ok(FeedSocket.submits==0);w.onClose();
+        press(picker,"X");ok(app.change.kind==Change.REMOVE);app.form.onClose();
+        Home comments=new Home(app,"42");comments.start();
+        app.job.complete("{\"replies\":[{\"rpid\":100,\"content\":{\"message\":\"Test\"}}]}");
+        press(comments,"T");ok("8/42/100".equals(app.opened));
+        press(comments,"W");ok(app.change.root.length()==0);app.form.onClose();
+        Home thread=new Home(app,Catalog.THREAD,"42/100");thread.start();
+        app.job.complete("{\"replies\":[{\"rpid\":300,\"content\":{\"message\":\"Test\"}}]}");
+        press(thread,"A");ok(app.change.root.equals("100") && app.change.parent.equals("300"));
+        w=app.form;EditField entry=(EditField)read(w,"input");
+        ok(!w.keyChar('y',0,0));w.keyChar('\r',0,0);ok(!(Boolean)read(w,"preview"));
+        entry.setText("private test message");w.keyChar('\r',0,0);ok((Boolean)read(w,"preview"));
+        w.onClose();ok(!(Boolean)read(w,"preview") && entry.isFocus());
+        entry.setText("edited");w.keyChar('\r',0,0);ok("edited".equals(app.change.preview()));
+        w.keyChar('Y',0,0);w.keyChar('Y',0,0);
+        for(int i=0;i<100 && app.revision==0;i++)Thread.sleep(10);
+        ok(FeedSocket.submits==1 && app.revision==1 && !LogBook.text.contains("edited"));w.onClose();
+        app.write(Change.COIN,"42","","","fixture");w=app.form;
+        w.keyChar('\r',0,0);w.background();w.keyChar('Y',0,0);
+        ok(FeedSocket.submits==1 && (Boolean)read(w,"finished"));w.onClose();
+        Home dm=new Home(app,Catalog.DANMAKU,"555/1000");dm.start();
+        for(int i=1;i<=3;i++){
+            Catalog c=app.job.page;ok(c.page==i && c.mode==Catalog.DANMAKU);c.path();
+            app.job.owner.finish(app.job,c,false,null);press(dm," ");
+        }
+        ok(dm.catalog().page==3 && !dm.catalog().more);
+        dm.catalog().items[0]=new Item();dm.catalog().items[0].second=765;dm.catalog().count=1;
+        press(dm,"T");ok("play/765".equals(app.opened));
     }
     static void waitFor(UpdatePanel panel)throws Exception{
         for(int i=0;i<200 && panel.checking;i++)Thread.sleep(10);
@@ -100,7 +157,7 @@ public final class KeyboardTest {
     }
     public static void main(String[] args)throws Exception{
         BiliBerry app=new BiliBerry();
-        list(app);entry(app);parts(app);ota(app);
+        list(app);entry(app);parts(app);social();ota(app);
         System.out.println("PASS / "+checks+" keyboard and JAD handoff checks");
     }
 }

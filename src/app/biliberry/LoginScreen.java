@@ -6,14 +6,23 @@ import net.rim.device.api.ui.component.Menu;
 
 final class LoginScreen extends MainScreen {
     final BiliBerry app;
-    private final LoginPanel panel;
+    private LoginPanel panel;
+    private ProfilePanel profile;
     private LoginWorker task;
     private boolean closed;
     LoginScreen(BiliBerry app){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
-        this.app=app;panel=new LoginPanel(this);add(panel);
+        this.app=app;
+        if(app.account==null){panel=new LoginPanel(this);add(panel);}
+        else{profile=new ProfilePanel(this,app.account);add(profile);}
+    }
+    void resumeProfile(){if(!closed && !app.background && profile!=null)profile.load();}
+    void go(int mode){
+        if(closed || app.account==null)return;
+        onClose();app.showTab(mode);
     }
     void start(){
+        if(profile!=null){resumeProfile();return;}
         if(closed || app.background || app.account!=null)return;
         stop();panel.set(0,"正在获取二维码");
         task=new LoginWorker(this);
@@ -22,11 +31,11 @@ final class LoginScreen extends MainScreen {
     }
     private void stop(){
         if(task!=null){task.cancel();task=null;}
-        panel.pixels=null;
+        if(profile!=null)profile.stop();else panel.pixels=null;
     }
     void hideCode(){
         stop();
-        if(!closed && app.account==null)panel.set(3,"扫码已暂停");
+        if(!closed && panel!=null && app.account==null)panel.set(3,"扫码已暂停");
     }
     void ready(final LoginWorker source,final byte[][] pixels){
         app.invokeLater(new Runnable(){
@@ -66,6 +75,7 @@ final class LoginScreen extends MainScreen {
     }
     protected boolean keyChar(char c,int flags,int time){
         if(app.account!=null && (c=='x'||c=='X')){logout();return true;}
+        if(profile!=null && profile.press(Character.toLowerCase(c)))return true;
         if(app.account==null && (c=='r'||c=='R')){start();return true;}
         return super.keyChar(c,flags,time);
     }
@@ -84,7 +94,6 @@ final class LoginPanel extends BerryField {
         if(e.getEvent()==TouchEvent.CLICK){
             int x=e.getX(1),y=e.getY(1);
             if(y>=435){screen.onClose();return true;}
-            if(screen.app.account!=null && x>=42 && x<255 && y>=290 && y<=353){screen.logout();return true;}
             if(screen.app.account==null && state==3){screen.start();return true;}
         }
         return super.touchEvent(e);
@@ -103,17 +112,7 @@ final class LoginPanel extends BerryField {
         }
     }
     protected void paint(Graphics g){
-        Account account=screen.app.account;
-        head(g,account==null?"扫码登录":"我的账号");
-        if(account!=null){
-            card(g,22,96,596,290,Pink.WHITE,Pink.LINE);
-            text(g,account.name,46,127,542,big,Pink.INK);
-            text(g,"已登录    ·    推荐、动态和收藏已启用",46,193,536,key,Pink.WINE);
-            text(g,"退出会清除本机登录状态，观看历史仍保留。",46,238,544,small,Pink.SECOND);
-            card(g,42,290,213,62,Pink.FOCUS,Pink.MAIN);
-            text(g,"X    退出账号",70,306,171,key,Pink.WINE);
-            foot(g,"X 退出账号      Back 返回首页");return;
-        }
+        head(g,"扫码登录");
         card(g,20,87,322,324,Pink.WHITE,Pink.LINE);
         if(pixels!=null)matrix(g);
         else text(g,state==1?"请在手机确认":state==2?"验证中…":state==3?"按 R 刷新":"加载中…",91,230,243,med,Pink.WINE);

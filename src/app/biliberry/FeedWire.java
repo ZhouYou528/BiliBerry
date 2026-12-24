@@ -39,22 +39,33 @@ final class FeedWire {
         if(account==null)throw new IOException("API -101");
         if(image)throw new IOException("host");
         current.accountPage(account,page);
+        if(page.mode==Catalog.STATS){
+            try{
+                AuthData nav=current.login(AuthData.NAV,account.credential());
+                if(!nav.logged || !account.mid.equals(nav.mid))throw new IOException("API -101");
+                page.balance=nav.coins;
+            }catch(IOException error){
+                if("API -101".equals(error.getMessage()))throw error;
+                // Keep the stats if only the optional balance refresh was unavailable.
+            }
+        }
     }
     void read(Catalog page)throws IOException{
         if(image)throw new IOException("host");
         String path=page.path();
         String token=page.mode==Catalog.SEARCH?visitor():null;
-        page.parse(new String(current.get(path,token),"UTF-8"));
+        current.page(page,path,token);
     }
     String host(){return current==null?"-":current.host;}
     byte[] cover(String path)throws IOException{return cover(path,false);}
     byte[] cover(String path,boolean large)throws IOException{
-        if(!image || !Item.validPicture(path))throw new IOException("image path");
+        boolean face=!large && Item.avatar(path);
+        if(!image || (!face && !Item.validPicture(path)))throw new IOException("image path");
         if(large)path=path.substring(0,path.indexOf('@'))+"@288w_162h_1c.jpg";
         for(;;){
             try{
                 byte[] bytes=current.get(path);
-                if(!validJpeg(bytes,large))throw new IOException("thumbnail");
+                if(!validJpeg(bytes,large,face))throw new IOException("thumbnail");
                 return bytes;
             }catch(IOException e){
                 String why=reason(e);
@@ -67,7 +78,9 @@ final class FeedWire {
         }
     }
     static boolean thumbnail(byte[] data){return validJpeg(data,false);}
-    static boolean validJpeg(byte[] data,boolean large){
+    static boolean validJpeg(byte[] data,boolean large){return validJpeg(data,large,false);}
+    static boolean validJpeg(byte[] data,boolean large,boolean face){
+        if(face && data.length>8192)return false;
         if(data.length<12 || data.length>(large?65536:32768) || data[0]!=-1 || (data[1]&255)!=216)return false;
         int i=2;
         while(i+4<data.length){
@@ -76,8 +89,8 @@ final class FeedWire {
             int length=(data[i]&255)*256+(data[i+1]&255);
             if(length<2 || i+length>data.length)return false;
             if(marker==192 || marker==194)return length>=8 &&
-                ((data[i+3]&255)*256+(data[i+4]&255))==(large?162:72) &&
-                ((data[i+5]&255)*256+(data[i+6]&255))==(large?288:128);
+                ((data[i+3]&255)*256+(data[i+4]&255))==(face?40:large?162:72) &&
+                ((data[i+5]&255)*256+(data[i+6]&255))==(face?40:large?288:128);
             if(marker==218 || marker==217)return false;
             i+=length;
         }
@@ -180,11 +193,24 @@ final class FeedSocket implements Runnable {
             check();return data;
         }finally{drop();}
     }
+    // A confirmed form is sent once, on a fresh API-only connection. Never follow redirects.
+    void beginChange(Account account,Change change)throws IOException{
+        if(image || !ApiTLS.HOST.equals(host))throw new IOException("route");
+        synchronized(this){check();deadline=System.currentTimeMillis()+40000L;}
+        start();
+        try{
+            account.token();open();check();
+            OutputStream out=client.getOutputStream();
+            byte[] request=change.request(account);
+            check();out.write(request);out.flush();
+            Change.response(client.getInputStream());
+        }finally{drop();}
+    }
     void accountPage(Account account,Catalog page)throws IOException{
         if(!ApiTLS.HOST.equals(host))throw new IOException("route");
         String path=account.path(page);
         try{
-            Reply response=new Reply(accountRequest(path,account.credential()),1024*1024);
+            Reply response=new Reply(accountRequest(path,account.credential()),page.mode==Catalog.LATER?2*1024*1024:1024*1024);
             response.openBody();
             new Fields(response,page).decode();
             check();page.finish();
@@ -219,8 +245,16 @@ final class FeedSocket implements Runnable {
         if(!response.reusable())drop();
         check();return bytes;
     }
-    byte[] get(String path)throws IOException{return get(path,null);}
-    byte[] get(String path,String token)throws IOException{
+    void page(Catalog page,String path,String token)throws IOException{
+        try{
+            Reply response=openPage(path,token,page.mode==Catalog.DANMAKU?1024*1024:512*1024);
+            response.openBody();
+            if(page.mode==Catalog.DANMAKU)Danmaku.read(response,page);
+            else{new Fields(response,page).decode();page.finish();}
+            check();
+        }finally{drop();}
+    }
+    private Reply openPage(String path,String token,int limit)throws IOException{
         check();
         if(client==null)open();
         if(token!=null && (!ApiTLS.HOST.equals(host)||!path.startsWith("/x/web-interface/search/type?")))
@@ -231,7 +265,10 @@ final class FeedSocket implements Runnable {
             (image?"keep-alive":"close")+"\r\n\r\n";
         OutputStream out=client.getOutputStream();
         out.write(request.getBytes("UTF-8"));out.flush();
-        Reply response=new Reply(client.getInputStream(),image?(path.endsWith("@288w_162h_1c.jpg")?65536:32768):256*1024);
+        return new Reply(client.getInputStream(),limit);
+    }
+    byte[] get(String path)throws IOException{
+        Reply response=openPage(path,null,image?(path.endsWith("@288w_162h_1c.jpg")?65536:path.startsWith("/bfs/face/")?8192:32768):256*1024);
         byte[] data=response.body();
         if(!image || !response.reusable())drop();
         check();return data;

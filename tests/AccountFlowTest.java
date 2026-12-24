@@ -62,6 +62,23 @@ public final class AccountFlowTest {
 final class BiliBerry {
     static final String VERSION="test";
     Account account;
+    net.rim.device.api.system.Bitmap avatar;
+    long avatarRetry;
+    volatile int revision;
+    int savedRevision(){return revision;}
+    void saved(){revision++;}
+    void showTab(int mode){home.tab(mode);}
+    void browse(int mode,String query){opened=mode+"/"+query;}
+    void playMoment(Home page,int second){opened="play/"+second;}
+    int seek;
+    void chooseRelated(Home page,Item item){opened=item.bv;}
+    WriteScreen form;
+    Change change;
+    void write(int kind,String aid,String root,String parent,String title){
+        change=new Change(kind,aid,root,parent,title);
+        if(account!=null)form=new WriteScreen(this,change);
+    }
+    void popScreen(WriteScreen s){form=null;}
     boolean background;
     final CoverCache covers=new CoverCache();
     final Home home=new Home(this);
@@ -74,7 +91,7 @@ final class BiliBerry {
     UpdateScreen update;
     int updateCalls;
     boolean quit;
-    MainScreen getActiveScreen(){return update!=null?update:screen==null?home:screen;}
+    MainScreen getActiveScreen(){return form!=null?form:update!=null?update:screen==null?home:screen;}
     void popScreen(UpdateScreen s){update=null;}
     void leaveForUpdate(UpdateScreen s){quit=true;}
     void closeUpdate(){}
@@ -82,7 +99,7 @@ final class BiliBerry {
     void network(boolean offline,String id){opened=id;}
     void results(String q){opened=q;}
     void comments(String id){opened=id;}
-    void stream(NetScreen n,VideoInfo v,int pos){opened=v.cid;}
+    void stream(NetScreen n,VideoInfo v,int pos){seek=pos;opened=v.cid;}
     void popScreen(LoginScreen s){if(s==screen){screen=null;home.onExposed();if(account!=null)verified.countDown();}}
     void switchAccount(Account next){exitAccount();account=next;home.resetFeed();}
     void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
@@ -105,6 +122,8 @@ final class FeedSocket {
     boolean timeout;
     ApiTLS peer;
     static int polls;
+    static volatile int submits;
+    void beginChange(Account owner,Change change)throws IOException{change.request(owner);submits++;}
     FeedSocket(String h,boolean image){host=h;}
     void start(){}void cancel(){}
     AuthData login(String path,String session)throws Exception{

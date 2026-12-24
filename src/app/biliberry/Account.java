@@ -6,16 +6,26 @@ import bbl21.bc.util.encoders.Hex;
 
 /** One foreground application's session. Never put this object into RMS, logs or a list item. */
 final class Account {
-    final String name,mid;
-    private String session;
+    final String name,mid,face,level,member;
+    String coins;
+    private String session,csrf;
     private final String mix;
     private int fresh;
-    Account(AuthData nav,String value)throws IOException{
+    Account(AuthData nav,String value)throws IOException{this(nav,value,"");}
+    Account(AuthData nav,String value,String token)throws IOException{
+        csrf=AuthData.validToken(token)?token:"";
         if(!nav.logged || !AuthData.id(nav.mid) || !AuthData.cookie(value))throw new IOException("LOGIN verify");
         mid=nav.mid;name=nav.name.length()==0?"我的账号":Item.plain(nav.name);
+        face=Item.face(nav.face);level=nav.level;coins=nav.coins;
+        member=nav.vip?"大会员":"";
         session=value;mix=AuthData.mix(nav.image,nav.sub);
     }
-    synchronized void clear(){session=null;}
+    synchronized void clear(){session=null;csrf="";}
+    synchronized String token()throws IOException{
+        credential();
+        if(csrf.length()==0)throw new IOException("LOGIN token");
+        return csrf;
+    }
     synchronized String credential()throws IOException{
         if(session==null)throw new IOException("API -101");
         return session;
@@ -25,6 +35,9 @@ final class Account {
         credential();
         if(page.page<1 || page.page>999)throw new IOException("page");
         switch(page.mode){
+        case Catalog.STATS:return "/x/web-interface/nav/stat";
+        case Catalog.LATER:
+            return "/x/v2/history/toview";
         case Catalog.RECOMMEND:
             if(mix.length()==0)throw new IOException("LOGIN feed");
             return recommendation(fresh++,System.currentTimeMillis()/1000L,mix);
@@ -32,7 +45,9 @@ final class Account {
             if(page.query.length()!=0 && !AuthData.id(page.query))throw new IOException("offset");
             return "/x/polymer/web-dynamic/v1/feed/all?type=video&offset="+page.query;
         case Catalog.FOLDERS:
-            return "/x/v3/fav/folder/created/list?up_mid="+mid+"&pn="+page.page+"&ps=10";
+            if(page.query.length()>0 && !AuthData.id(page.query))throw new IOException("folder target");
+            return "/x/v3/fav/folder/created/list?up_mid="+mid+"&pn="+page.page+"&ps=10"+
+                (page.query.length()>0?"&type=2&rid="+page.query:"");
         case Catalog.FAVORITES:
             if(!AuthData.id(page.query))throw new IOException("folder");
             return "/x/v3/fav/resource/list?media_id="+page.query+"&pn="+page.page+"&ps=10&order=mtime&platform=web";
@@ -56,7 +71,21 @@ final class AuthData {
     static final String NAV="/x/web-interface/nav";
     private static final String SCAN="https://account.bilibili.com/h5/account-h5/auth/scan-web?";
     String code="",state="",url="",key="",session="",name="",mid="",image="",sub="";
-    boolean logged,redirect;
+    boolean logged,redirect,vip;
+    String face="",level="",coins="";
+    private String csrf="";
+    static boolean validToken(String s){
+        if(s==null || s.length()!=32)return false;
+        for(int i=0;i<s.length();i++)if("0123456789abcdefABCDEF".indexOf(s.charAt(i))<0)return false;
+        return true;
+    }
+    String token(){
+        if(csrf.length()>0)return csrf;
+        if(printable(url) && (url.startsWith("https://passport.bilibili.com/") || url.startsWith("https://www.bilibili.com/"))){
+            String v=param(url,"bili_jct");if(validToken(v))return v;
+        }
+        return "";
+    }
     static boolean id(String s){return s.length()<=20 && VideoInfo.digits(s) && !s.equals("0");}
     static boolean printable(String s){
         if(s.length()==0 || s.length()>3000)return false;
@@ -101,6 +130,12 @@ final class AuthData {
         throw new IOException("LOGIN exchange");
     }
     void acceptCookie(String value)throws IOException{
+        if(value.startsWith("bili_jct=")){
+            int stop=value.indexOf(';');
+            String token=value.substring(9,stop<0?value.length():stop);
+            csrf=validToken(token) && value.toLowerCase().indexOf("max-age=0")<0?token:"";
+            return;
+        }
         if(!value.startsWith("SESSDATA="))return;
         int end=value.indexOf(';');
         String v=value.substring(9,end<0?value.length():end);
@@ -128,7 +163,8 @@ final class AuthData {
     }
     boolean wants(int level,String k){
         if(level==1)return k.equals("code");
-        if(level==2)return k.equals("url")||k.equals("qrcode_key")||k.equals("code")||
+        if(level==21)return k.equals("current_level");
+        if(level==2)return k.equals("face")||k.equals("vipStatus")||k.equals("money")||k.equals("url")||k.equals("qrcode_key")||k.equals("code")||
             k.equals("isLogin")||k.equals("uname")||k.equals("mid");
         return level==3 && (k.equals("img_url")||k.equals("sub_url"));
     }
@@ -138,10 +174,17 @@ final class AuthData {
             if(k.equals("url"))url=v;
             if(k.equals("qrcode_key"))key=v;
             if(k.equals("code"))state=v;
+            if(k.equals("face"))face=v;
+            if(k.equals("vipStatus"))vip=v.equals("1");
+            if(k.equals("money") && v.length()<=15){
+                int point=v.indexOf('.');
+                if(VideoInfo.digits(v) || point>0 && VideoInfo.digits(v.substring(0,point)) && VideoInfo.digits(v.substring(point+1)))coins=v;
+            }
             if(k.equals("isLogin"))logged=v.equals("true");
             if(k.equals("uname"))name=v;
             if(k.equals("mid"))mid=v;
         }
+        if(level==21 && k.equals("current_level") && v.length()<=2 && VideoInfo.digits(v))this.level=v;
         if(level==3 && k.equals("img_url"))image=v;
         if(level==3 && k.equals("sub_url"))sub=v;
     }

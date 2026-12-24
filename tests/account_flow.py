@@ -21,7 +21,7 @@ def run_flow(folder, home, jar, root, call):
         ui+'Manager':'public class Manager {public static final int NO_VERTICAL_SCROLL=1,NO_HORIZONTAL_SCROLL=2;}',
         ui+'component.Menu':'public class Menu {}',
         ui+'container.MainScreen':'''public class MainScreen {
-            public MainScreen(int f){} public Object field;public void add(Object o){field=o;} public void close(){}
+            public MainScreen(int f){} public Object field;public void add(Object o){field=o;} public void delete(Object o){field=null;} public void close(){}
             public MainScreen getMainManager(){return this;}
             public void setBackground(Object o){} public void setStatus(Object o){}
             public boolean onMenu(int instance){return false;}
@@ -50,7 +50,7 @@ def run_flow(folder, home, jar, root, call):
         files.append(path)
     app=root/'src/app/biliberry'
     call(home/'bin/javac','-encoding','UTF-8','-cp',jar,'-d',folder,*files,
-         app/'NetScreen.java',app/'VideoEntry.java',app/'UpdateScreen.java',root/'tests/KeyboardTest.java',
+         app/'ProfilePanel.java',app/'WriteScreen.java',app/'NetScreen.java',app/'VideoEntry.java',app/'UpdateScreen.java',root/'tests/KeyboardTest.java',
          app/'Home.java',app/'FeedPanel.java',app/'LoginScreen.java',root/'tests/AccountTest.java',root/'tests/AccountFlowTest.java')
     call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.AccountFlowTest')
 

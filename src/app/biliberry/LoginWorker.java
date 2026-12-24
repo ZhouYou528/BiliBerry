@@ -48,17 +48,18 @@ final class LoginWorker implements Runnable {
         return left>0 && left<=180000L;
     }
     private Account verify(AuthData result)throws IOException{
-        String session=result.credential();
+        String session=result.credential(),token=result.token();
         stage="EXCHANGE";
         for(int i=0;i<2 && session.length()==0;i++){
             String host=AuthData.exchangeHost(result.url);
             result=request(host,result.url.substring(host.length()+8),null);
             session=result.credential();
+            if(result.token().length()>0)token=result.token();
         }
         if(session.length()==0)throw new IOException("LOGIN cookie");
         stage="NAV";
         AuthData nav=request(ApiTLS.HOST,AuthData.NAV,session);
-        return new Account(nav,session);
+        return new Account(nav,session,token);
     }
     private void login()throws Exception{
         AuthData data=request(ApiTLS.PASSPORT,AuthData.QR+"generate",null);

@@ -12,7 +12,7 @@ final class VideoInfo {
     String picture="",title="", owner="", cid="", id="", code="", seconds="";
     int responseBytes;
     long detailTLS;
-    String aid="";
+    String aid="",description="",views="",likes="",replies="",favorites="";
     int index,partCount;
     boolean limited;
     private Part[] parts;
@@ -55,6 +55,7 @@ final class VideoInfo {
         if(i==index)return this;
         VideoInfo v=new VideoInfo();
         v.id=id;v.title=title;v.owner=owner;v.picture=picture;v.aid=aid;v.code=code;
+        v.description=description;v.views=views;v.likes=likes;v.replies=replies;v.favorites=favorites;
         v.parts=parts;v.partCount=partCount;v.index=i;v.multipart=multipart;v.limited=limited;
         v.cid=parts[i].cid;v.seconds=parts[i].seconds;v.random=random;
         v.responseBytes=responseBytes;v.detailTLS=detailTLS;
@@ -399,9 +400,11 @@ final class Fields {
                 if(level==1 && "data".equals(key))nested=2;
                 if(auth!=null){
                     if(level==2 && "wbi_img".equals(key))nested=3;
+                    if(level==2 && "level_info".equals(key))nested=21;
                 }else if(catalog!=null)nested=catalog.child(level,key);
                 else if(video!=null){
                     if(level==2 && "owner".equals(key))nested=3;
+                    if(level==2 && "stat".equals(key))nested=20;
                     if(level==2 && "pages".equals(key))nested=4;
                     if(level==4){video.startPart();nested=5;}
                 }else{
@@ -420,9 +423,15 @@ final class Fields {
                     if("cid".equals(key))video.cid=val;
                     if("duration".equals(key))video.seconds=val;
                     if("title".equals(key))video.title=val;
+                    if("desc".equals(key) && !"null".equals(val))video.description=Item.plain(val);
                     if("pic".equals(key))video.picture=Item.picture(val);
                 }else if(level==3 && "name".equals(key))video.owner=val;
-                else if(level==5)video.partField(key,val);
+                else if(level==20 && VideoInfo.digits(val) && val.length()<=17){
+                    if("view".equals(key))video.views=Catalog.views(val);
+                    if("like".equals(key))video.likes=val;
+                    if("reply".equals(key))video.replies=val;
+                    if("favorite".equals(key))video.favorites=val;
+                }else if(level==5)video.partField(key,val);
                 if(level==4)video.endPart();
                 count++;
                 if(level==6)play.parts++;

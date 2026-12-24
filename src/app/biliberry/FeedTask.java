@@ -30,7 +30,8 @@ final class FeedTask {
     void start(){lane.submit(this);}
     private void image(final String path,byte[] bytes)throws IOException{
         final Bitmap image=Bitmap.createBitmapFromBytes(bytes,0,bytes.length,1);
-        if(image==null || image.getWidth()!=(page==null?288:128) || image.getHeight()!=(page==null?162:72))throw new IOException("thumbnail");
+        boolean face=Item.avatar(path);
+        if(image==null || image.getWidth()!=(face?40:page==null?288:128) || image.getHeight()!=(face?40:page==null?162:72))throw new IOException("thumbnail");
         // Do not queue an unbounded number of decoded bitmaps on a busy UI.
         app.invokeAndWait(new Runnable(){
             public void run(){if(!cancelled)owner.cover(FeedTask.this,path,image);}
@@ -66,7 +67,8 @@ final class FeedTask {
         finally{wire.cancel();}
         if(cancelled)return;
         String name=paths!=null?"COVER "+wire.host()+" "+loaded+"/"+requested:
-            page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":page.personal()?"ACCOUNT "+page.mode:"COMMENTS";
+            page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":page.personal()?"ACCOUNT "+page.mode:
+            page.mode==Catalog.DANMAKU?"TIMELINE":page.mode==Catalog.RELATED?"RELATED":"COMMENTS";
         LogBook.note(name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
             (reason!=null?reason:paths==null?page.count+" items":"done"));
         report(reason);

@@ -14,6 +14,7 @@ python3 tools/release.py --zip
 | --- | --- |
 | `python3 tools/test.py --covers` | 列表小图和详情大图 |
 | `python3 tools/test.py --catalog` | 热门、评论和中英文搜索分页 |
+| `python3 tools/test.py --social` | 匿名检查头像、视频统计、相关视频、楼中楼和两段弹幕 |
 | `python3 tools/test.py --account` | 生成二维码、查询未扫码状态、访客推荐、公开收藏和未登录动态响应 |
 | `python3 tools/test.py --parts` | 多 P 视频的解析、重新定位及第 2 P 的 360p 播放地址 |
 | `python3 tools/test.py --startup` | 从详情到播放地址和 MP4 索引 |
@@ -23,6 +24,8 @@ python3 tools/release.py --zip
 ## 账号测试
 
 扫码使用 OS 7.1 的 `net_rim_barcodelib` 模块。离线测试用模拟会话检查取消、确认、过期、账号首页切换、分页和退出。可选设置 `ZXING_17_JAR` 指向 Maven Central 的 `com.google.zxing:core:1.7`，再运行测试以解码 640 × 480 登录面板绘制的模拟二维码。桌面库不会进入安装包。
+
+账号操作的离线测试使用模拟会话和假网络连接，不会发布评论或投币。真机可以先将一个未保存的视频加入稍后再看，从 O 打开列表核对，再按 X 移出。验证投币和评论预览时按 Back 取消即可。
 
 真机测试时，按 I 扫码并确认，查看 G 推荐、D 关注动态，按 F 打开自己的收藏夹并播放一个公开视频。按 I 后按 X 退出，检查首页切回热门。不要上传二维码、登录链接或 Cookie。
 

@@ -10,10 +10,36 @@ import net.rim.device.api.ui.DrawStyle;
 import net.rim.device.api.ui.TouchEvent;
 import net.rim.device.api.system.Display;
 
-/** The home feed uses Wi-Fi only. No account or device ID. */
+/** Wi-Fi only. A verified session belongs to this running application. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.6.3";
+    static final String VERSION = "0.9.0";
     Account account;
+    net.rim.device.api.system.Bitmap avatar;
+    long avatarRetry;
+    private int savedRevision;
+    int savedRevision(){return savedRevision;}
+    void saved(){savedRevision++;}
+    void showTab(int mode){if(getActiveScreen()==home)home.tab(mode);}
+    void browse(int mode,String query){
+        if(active!=null)return;
+        if(Catalog.personal(mode) && account==null){login();return;}
+        Home list=new Home(this,mode,query);pushScreen(list);list.start();
+    }
+    void playMoment(Home list,int second){
+        if(getActiveScreen()!=list || active!=null || background)return;
+        list.pauseFeed();popScreen(list);
+        if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).playAt(second);
+    }
+    void chooseRelated(Home list,Item item){
+        if(getActiveScreen()!=list || active!=null)return;
+        list.pauseFeed();popScreen(list);
+        if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).visit(item);
+    }
+    void write(int kind,String aid,String root,String parent,String title){
+        if(active!=null || !AuthData.id(aid))return;
+        if(account==null){login();return;}
+        pushScreen(new WriteScreen(this,new Change(kind,aid,root,parent,title)));
+    }
     final CoverCache covers=new CoverCache();
     boolean background;
     private Home home;
@@ -97,19 +123,19 @@ public final class BiliBerry extends UiApplication {
     }
 
     void login(){
-        if(active!=null || getActiveScreen()!=home)return;
+        if(active!=null || (account!=null && getActiveScreen()!=home))return;
         LoginScreen screen=new LoginScreen(this);
         pushScreen(screen);screen.start();
     }
     void switchAccount(Account next){
         if(account!=null)account.clear();
-        covers.clear();account=next;
+        covers.clear();avatar=null;avatarRetry=0;account=next;
         home.resetFeed();
     }
     void exitAccount(){
         stopUpdate();
         if(account!=null)account.clear();
-        account=null;covers.clear();
+        account=null;avatar=null;avatarRetry=0;covers.clear();
     }
     void search(){
         if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true,home.catalog()));
@@ -173,6 +199,7 @@ public final class BiliBerry extends UiApplication {
     public void activate(){
         background=false;
         super.activate();
+        if(getActiveScreen() instanceof LoginScreen)((LoginScreen)getActiveScreen()).resumeProfile();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).start();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).resumeCover();
     }
@@ -185,7 +212,8 @@ public final class BiliBerry extends UiApplication {
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).pauseCover();
         if(getActiveScreen() instanceof LoginScreen)((LoginScreen)getActiveScreen()).hideCode();
-        covers.clear();
+        if(getActiveScreen() instanceof WriteScreen)((WriteScreen)getActiveScreen()).background();
+        covers.clear();avatar=null;avatarRetry=0;
         Playback current = active;
         if (current != null) current.cancel();
     }

@@ -11,6 +11,7 @@ def bindings(classes,ui):
         }
         public boolean isFocus(){return this==focus;}
         protected void onFocus(int direction){} protected void onUnfocus(){}
+        protected boolean touchEvent(TouchEvent e){return false;}
         public void setFont(Font font){} public void setBackground(Object o){}
         public void setPadding(int... n){} public void setMargin(int... n){}
     }'''
@@ -27,7 +28,7 @@ def bindings(classes,ui):
         net.rim.device.api.ui.FieldChangeListener listener;
         public EditField(String label,String text,int limit,int flags){setFocus();}
         public void setChangeListener(net.rim.device.api.ui.FieldChangeListener l){listener=l;}
-        public void setText(String s){value=s;listener.fieldChanged(this,0);}
+        public void setText(String s){value=s;if(listener!=null)listener.fieldChanged(this,0);}
         public String getText(){return value;}
     }'''
     classes[ui+'decor.BackgroundFactory']='public class BackgroundFactory {public static Object createSolidBackground(int color){return null;}}'

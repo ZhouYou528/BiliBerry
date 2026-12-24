@@ -8,23 +8,25 @@ final class Home extends MainScreen {
     private final FeedPanel panel;
     private final BiliBerry app;
     private boolean launched;
-    Home(BiliBerry app){this(app,null);}
-    Home(BiliBerry app,String aid){
+    Home(BiliBerry app){this(app,Catalog.HOT,null);}
+    Home(BiliBerry app,String aid){this(app,Catalog.COMMENTS,aid);}
+    Home(BiliBerry app,int scope,String aid){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
-        this.app=app;panel=new FeedPanel(app,this,aid);add(panel);
+        this.app=app;panel=new FeedPanel(app,this,scope,aid);add(panel);
     }
     void start(){launched=true;panel.resume();}
     void pauseFeed(){panel.suspend();}
     Catalog catalog(){return panel.catalog();}
     void offer(String version){panel.offer(version);}
     void resetFeed(){panel.resetFeed();}
+    void tab(int mode){panel.tab(mode);}
     void refreshHistory(){panel.refreshHistory();}
     void results(String query){panel.request(Catalog.SEARCH,query,1);}
     void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
     protected void onObscured(){super.onObscured();if(launched)pauseFeed();}
     protected void onExposed(){super.onExposed();if(launched)panel.resume();}
     protected void onUndisplay(){if(launched)pauseFeed();super.onUndisplay();}
-    public boolean onMenu(int instance){if(!panel.comments)panel.menu();return true;}
+    public boolean onMenu(int instance){if(!panel.child)panel.menu();return true;}
     protected boolean keyChar(char c,int flags,int time){
         char k=Character.toLowerCase(c);
         if(c==10||c==13){panel.choose();return true;}
@@ -34,7 +36,12 @@ final class Home extends MainScreen {
         if(k=='p'){panel.next(-1);return true;}
         if(k=='r'){panel.retry();return true;}
         if(k=='l'){app.logs();return true;}
-        if(!panel.comments){
+        if(panel.child){
+            if(k=='t'){panel.thread();return true;}
+            if(k=='w'||k=='a'||k=='x'){panel.action(k);return true;}
+        }else{
+            if(k=='o'){panel.tab(Catalog.LATER);return true;}
+            if(k=='x' && panel.removeLater())return true;
             if(k=='u'){app.updates();return true;}
             if(k=='i'){panel.login();return true;}
             if(k=='g'){panel.tab(Catalog.RECOMMEND);return true;}
@@ -56,7 +63,7 @@ final class Home extends MainScreen {
     }
     void leave(){
         pauseFeed();launched=false;
-        if(!panel.comments)app.exitAccount();
+        if(!panel.child)app.exitAccount();
         LogBook.save();close();
     }
     protected boolean onSavePrompt(){return true;}
