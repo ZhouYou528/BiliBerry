@@ -15,6 +15,8 @@ public final class PlaybackTest implements InvocationHandler {
     private boolean displayFirst,attached;
     private PlayerListener listener;
     private Player engine;
+    private volatile long time=40000;
+    private boolean rejectSeek;
     public Object invoke(Object proxy,Method method,Object[] args) throws Exception {
         String n=method.getName();
         if ("addPlayerListener".equals(n)) { listener=(PlayerListener)args[0]; return null; }
@@ -26,7 +28,13 @@ public final class PlaybackTest implements InvocationHandler {
         if ("initDisplayMode".equals(n)) {
             attached=true;events.add("display:"+args[0]); return new Field();
         }
-        if ("getMediaTime".equals(n))return Long.valueOf(40000);
+        if ("getMediaTime".equals(n))return Long.valueOf(time);
+        if ("setMediaTime".equals(n)){
+            events.add("seek:"+args[0]);
+            if(rejectSeek)throw new MediaException();
+            time=((Long)args[0]).longValue();
+            return Long.valueOf(time);
+        }
         if ("prefetch".equals(n) && displayFirst && !attached){
             events.add("needs-display");throw new MediaException();
         }
@@ -83,6 +91,36 @@ public final class PlaybackTest implements InvocationHandler {
         if(mode==2)check(MediaConnection.cancelled && app.uiTasks==4 && LogBook.read().contains("SPEED ms"));
         else check(app.uiTasks==(unsupported?1:2));
     }
+    private void seeks(boolean reject) throws Exception {
+        supported=true;rejectSeek=reject;
+        engine=(Player)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ Player.class },this);
+        Manager.player=engine;
+        VideoInfo video=new VideoInfo();
+        video.id=VideoInfo.ID;video.cid="1001";video.title="sample";video.seconds="317";
+        WatchBook.record(video,25,false);
+        BiliBerry app=new BiliBerry();
+        Playback view=new Playback(app,2,false,video,WatchBook.position(video));
+        Thread t=new Thread(view);t.setDaemon(true);t.start();
+        expect("realize");expect("control:VideoControl");expect("prefetch");
+        expect("display:"+VideoControl.USE_GUI_PRIMITIVE);expect("setDisplaySize");expect("setVisible");
+        expect("seek:25000000");expect("start");
+        check(view.keyChar('l',0,0));expect(reject?"seek:10000000":"seek:35000000");
+        check(view.keyChar(' ',0,0));expect("stop");
+        if(!reject){
+            check(view.keyChar('J',0,0));expect("seek:25000000");
+            check(view.keyChar('j',0,0));expect("seek:15000000");
+        }
+        check(view.keyChar(' ',0,0));expect("start");
+        if(reject){
+            check(WatchBook.position(video)==25);
+            listener.playerUpdate(engine,PlayerListener.END_OF_MEDIA,null);
+        }
+        else view.cancel();
+        expect("removePlayerListener");expect("close");t.join(3000);
+        check(!t.isAlive() && (reject?"END":"STOP").equals(app.result));
+        check(WatchBook.position(video)==(reject?0:15));
+        check(MediaConnection.cancelled && events.isEmpty());
+    }
     public static void main(String[] args) throws Exception {
         for(int m=0;m<2;m++) {
             for (int n=0;n<2;n++) {
@@ -93,6 +131,8 @@ public final class PlaybackTest implements InvocationHandler {
         }
         new PlaybackTest().exercise(2,false,false,false);
         new PlaybackTest().exercise(2,false,false,true);
-        System.out.println("PASS / 12 playback scenarios / 50 pauses / remote source, seek, completion and cancel");
+        new PlaybackTest().seeks(false);
+        new PlaybackTest().seeks(true);
+        System.out.println("PASS / 14 playback scenarios / 52 pauses / resume, seek, denied seek, completion and cancel");
     }
 }

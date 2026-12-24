@@ -45,8 +45,21 @@ public final class MetadataTest {
         o.write(bytes("0\r\nX-Final: ok\r\n\r\n"));verify(run(o.toByteArray()));
         bad("HTTP/1.1 403 Forbidden\r\n\r\n","HTTP 403");
         bad("HTTP/1.1 302 Found\r\nLocation: https://example.net\r\n\r\n","HTTP 302");
-        bad(header+"Content-Length: 300000\r\n\r\n","HTTP size");
-        bad(header+"Content-Length: 34\r\n\r\nok","HTTP short");
+        // A real popular video carried over 800 KiB of unrelated episodes.
+        // Keep the actual title, owner and pages even when they follow that data.
+        StringBuilder list=new StringBuilder("\"ugc_season\":{\"episodes\":[");
+        for(int i=0;i<16000;i++)list.append("{\"title\":\"大合集😊\",\"pages\":[{\"cid\":99,\"part\":\"非本视频\"}]},");
+        list.append("{}]},\"pages\":[{\"cid\":42,\"part\":\"本集\",\"duration\":317}],");
+        String large=sample.replace("\"desc\":",list.toString()+"\"desc\":");
+        VideoInfo parsed=run(bytes(fixed(large)));
+        ok(parsed.responseBytes>900000 && parsed.reusable && parsed.partCount==1);
+        ok(parsed.cid.equals("42") && parsed.partTitle().equals("本集") && parsed.owner.equals("甲乙"));
+        ok(parsed.title.equals(detail.title));
+        try{new Reply(new ByteArrayInputStream(bytes(header+"Content-Length: 300000\r\n\r\n"))).body();throw new AssertionError();}
+        catch(IOException expected){ok(expected.getMessage().startsWith("HTTP size"));}
+        bad(header+"Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n200000\r\n","HTTP size");
+        bad(header+"Content-Length: 2097153\r\n\r\n","HTTP size");
+        bad(header+"Content-Length: 34\r\n\r\n{}","HTTP short");
         bad(header+"Content-Encoding: gzip\r\n\r\n","HTTP compression");
         bad(header+"Transfer-Encoding: chunked\r\nContent-Length: 6\r\n\r\n","HTTP framing");
         bad(header+"Transfer-Encoding: chunked\r\n\r\nZ\r\n","HTTP length");

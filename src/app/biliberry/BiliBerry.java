@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.4.2";
+    static final String VERSION = "0.5.0";
     final CoverCache covers=new CoverCache();
     boolean background;
     private Home home;
@@ -60,11 +60,11 @@ public final class BiliBerry extends UiApplication {
     void enterVideo(){
         if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,false,null));
     }
-    void stream(NetScreen from,VideoInfo video){
+    void stream(NetScreen from,VideoInfo video,int resume){
         if(active!=null || getActiveScreen()!=from)return;
         try{
             covers.keep(video.picture);
-            active=new Playback(this,2,false,video);
+            active=new Playback(this,2,false,video,resume);
             origin=from;
             pushScreen(active);
             active.begin();
@@ -75,12 +75,12 @@ public final class BiliBerry extends UiApplication {
         }
     }
     void network(boolean offline){network(offline,VideoInfo.ID);}
-    void network(boolean offline,String id){network(offline,id,"");}
-    void network(boolean offline,String id,String picture) {
+    void network(boolean offline,String id){network(offline,id,"","");}
+    void network(boolean offline,String id,String picture,String preferred) {
         if (active!=null || getActiveScreen()!=home) return;
         NetScreen view=null;
         try{
-            view=new NetScreen(this,id,picture);
+            view=new NetScreen(this,id,picture,offline?"":preferred.length()==0?WatchBook.latest(id):preferred);
             pushScreen(view);
             view.retry(offline);
         }catch(Throwable e){
@@ -93,6 +93,7 @@ public final class BiliBerry extends UiApplication {
         try{LogBook.save();pushScreen(new LogScreen(this));}
         catch(Throwable e){LogBook.failure("LOG UI",e);home.setResult(0,"LOG ERR",Codes.reason(e));}
     }
+    boolean playerActive(){return active!=null;}
     void dismiss(Playback screen) {
         if (screen == active && getActiveScreen() == screen) popScreen(screen);
     }
@@ -102,7 +103,7 @@ public final class BiliBerry extends UiApplication {
         dismiss(screen);
         active = null;
         NetScreen from=origin;origin=null;
-        if(from!=null)from.played(detail);
+        if(from!=null){from.played(detail);if(getActiveScreen()==home)home.refreshHistory();}
         else home.setResult(screen.mode, state, detail);
     }
 

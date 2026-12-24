@@ -16,6 +16,7 @@ final class Home extends MainScreen {
     void start(){launched=true;panel.resume();}
     void pauseFeed(){panel.suspend();}
     Catalog catalog(){return panel.catalog();}
+    void refreshHistory(){panel.refreshHistory();}
     void results(String query){panel.request(Catalog.SEARCH,query,1);}
     void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
     protected void onObscured(){super.onObscured();if(launched)pauseFeed();}
@@ -32,6 +33,8 @@ final class Home extends MainScreen {
         if(!panel.comments){
             if(k=='s'){app.search();return true;}
             if(k=='h'){panel.tab(0);return true;}
+            if(k=='y'){panel.tab(Catalog.HISTORY);return true;}
+            if(k=='x' && panel.clearHistory())return true;
             if(k=='m'){panel.menu();return true;}
             int tool="vwabntl".indexOf(k);
             if(tool>=0){panel.tool(tool);return true;}

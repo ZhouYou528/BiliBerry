@@ -12,6 +12,7 @@ final class Inquiry implements Runnable {
     private final NetScreen view;
     private final boolean offline;
     private final String videoId;
+    private String preferred="";
     private final long started=System.currentTimeMillis();
     private long deadline=started+40000L;
     private VideoInfo warming;
@@ -38,6 +39,9 @@ final class Inquiry implements Runnable {
     private OutputStream output;
     Inquiry(NetScreen view,boolean offline){this(view,offline,VideoInfo.ID);}
     Inquiry(NetScreen view,boolean offline,String id){this.view=view;this.offline=offline;videoId=id;}
+    Inquiry(NetScreen view,boolean offline,String id,String cid){
+        this(view,offline,id);preferred=cid;
+    }
     void begin(){
         Thread worker=new Thread(this);
         Thread timer=new Thread(new Runnable(){
@@ -173,6 +177,9 @@ final class Inquiry implements Runnable {
             step(3);
             long sent=System.currentTimeMillis();
             VideoInfo result=VideoInfo.request(session.getInputStream(),session.getOutputStream(),videoId);
+            VideoInfo selection=result.preferred(preferred);
+            selection.reusable=result.reusable;
+            result=selection;
             result.detailTLS=sent-open;
             LogBook.note("DETAIL setup "+(open-started)+"ms TLS "+(sent-open)
                 +"ms JSON "+(System.currentTimeMillis()-sent)+"ms");

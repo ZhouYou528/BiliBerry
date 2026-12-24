@@ -2,16 +2,69 @@ package app.biliberry;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.ByteArrayOutputStream;
 
-/** Anonymous public metadata. Use the first part, even if the root cid is different. */
+/** Public detail. Part selections share metadata, never a pending playback URL. */
 final class VideoInfo {
     static final String ID="BV1ZDgD6iEyF";
     String picture="",title="", owner="", cid="", id="", code="", seconds="";
     int responseBytes;
     long detailTLS;
-    String aid="",firstCid="",firstDuration="";
+    String aid="";
+    int index,partCount;
+    boolean limited;
+    private Part[] parts;
+    private Part incoming;
+    static final class Part {
+        String cid="",seconds="",name="";
+    }
+    void startPart(){
+        if(partCount>=256){limited=true;incoming=null;}
+        else incoming=new Part();
+    }
+    void partField(String key,String val){
+        if(incoming==null)return;
+        if(key.equals("cid"))incoming.cid=val;
+        if(key.equals("duration"))incoming.seconds=val;
+        if(key.equals("part")){
+            int n=Math.min(80,val.length());
+            if(n>0 && val.charAt(n-1)>=0xd800 && val.charAt(n-1)<=0xdbff)n--;
+            incoming.name=val.substring(0,n).replace('\n',' ').replace('\r',' ').trim();
+        }
+    }
+    void endPart()throws IOException{
+        if(incoming==null)return;
+        if(incoming.cid.length()>20 || !digits(incoming.cid) || incoming.seconds.length()>8 ||
+            (incoming.seconds.length()>0 && !digits(incoming.seconds)))throw new IOException("JSON part");
+        if(parts==null)parts=new Part[4];
+        if(partCount==parts.length){
+            Part[] grown=new Part[parts.length*2];
+            System.arraycopy(parts,0,grown,0,partCount);parts=grown;
+        }
+        parts[partCount++]=incoming;incoming=null;
+    }
+    String partTitle(){return nameAt(index);}
+    String nameAt(int i){
+        return parts==null || parts[i].name.length()==0?title:parts[i].name;
+    }
+    String timeAt(int i){return parts==null?duration():clock(Integer.parseInt(parts[i].seconds));}
+    VideoInfo select(int i){
+        if(i<0 || i>=partCount)throw new IllegalArgumentException("part");
+        if(i==index)return this;
+        VideoInfo v=new VideoInfo();
+        v.id=id;v.title=title;v.owner=owner;v.picture=picture;v.aid=aid;v.code=code;
+        v.parts=parts;v.partCount=partCount;v.index=i;v.multipart=multipart;v.limited=limited;
+        v.cid=parts[i].cid;v.seconds=parts[i].seconds;v.random=random;
+        v.responseBytes=responseBytes;v.detailTLS=detailTLS;
+        return v;
+    }
+    VideoInfo preferred(String preferred){
+        if(parts!=null && preferred!=null)
+            for(int i=0;i<partCount;i++)if(parts[i].cid.equals(preferred))return select(i);
+        return this;
+    }
     boolean multipart;
     boolean reusable;
     bbl21.me.security.SecureRandom random;
@@ -19,7 +72,7 @@ final class VideoInfo {
     private long readyAt;
     private PlayInfo prepared;
 
-    // A single short-lived result belongs to this exact detail screen and P1.
+    // A single short-lived result belongs to this exact selection.
     // A user pressing play immediately can join the request instead of racing it.
     synchronized void preparing(){pending=true;}
     synchronized void complete(PlayInfo result){
@@ -57,24 +110,34 @@ final class VideoInfo {
         String get="GET /x/web-interface/view?bvid="+id+" HTTP/1.1\r\nHost: "+ApiTLS.HOST+
             "\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+"\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n";
         out.write(get.getBytes("UTF-8"));out.flush();
-        Reply reply=new Reply(in);
-        byte[] data=reply.body();
-        VideoInfo v=parse(new String(data,"UTF-8"),id);
-        v.responseBytes=data.length;
+        // A single video can include a large unrelated ugc_season catalog.
+        // Bound wire bytes separately from the small retained detail fields.
+        Reply reply=new Reply(in,2*1024*1024);
+        reply.openBody();
+        VideoInfo v=new VideoInfo();
+        new Fields(reply,v).decode();
+        validate(v,id);
+        v.responseBytes=reply.received();
         v.reusable=reply.reusable();
         return v;
     }
     static VideoInfo parse(String text,String id)throws IOException{
         VideoInfo v=new VideoInfo();
         new Fields(text,v).decode();
+        validate(v,id);
+        return v;
+    }
+    private static void validate(VideoInfo v,String id)throws IOException{
         checkCode(v.code);
-        if(v.firstCid.length()>0){
-            v.cid=v.firstCid;
-            if(v.firstDuration.length()>0)v.seconds=v.firstDuration;
-        }
+        if(v.partCount>0){
+            v.multipart=v.partCount>1;
+            v.cid=v.parts[0].cid;
+            for(int i=0;i<v.partCount;i++)if(v.parts[i].seconds.length()==0)
+                v.parts[i].seconds=v.multipart?"0":v.seconds;
+            v.seconds=v.parts[0].seconds;
+        }else v.partCount=1;
         if (!id.equals(v.id) || v.title.length()==0 || !digits(v.cid) || v.cid.length()>20 ||
             !digits(v.seconds) || v.seconds.length()>8) throw new IOException("JSON fields");
-        return v;
     }
     static void checkCode(String code)throws IOException{
         if (code.length()==0)throw new IOException("JSON code");
@@ -89,20 +152,22 @@ final class VideoInfo {
         for(int i=0;i<s.length();i++) if(s.charAt(i)<'0'||s.charAt(i)>'9')return false;
         return true;
     }
-    String duration(){
-        int n=Integer.parseInt(seconds);
+    String duration(){return clock(Integer.parseInt(seconds));}
+    static String clock(int n){
         return (n/60)+":"+(n%60<10?"0":"")+(n%60);
     }
 }
 
-/** Count HTTP chunks as octets. Only decode UTF-8 after assembling the bounded body. */
-final class Reply {
+/** Expose one bounded HTTP body. UTF-8 sequences may span arbitrary chunks. */
+final class Reply extends InputStream {
     private final InputStream in;
     private final int limit;
     private final byte[] buf=new byte[4096];
     private int pos, count, headerBytes;
-    private boolean persistent;
-    boolean reusable(){return persistent && pos==count;}
+    private boolean persistent,chunks,finished;
+    private int remaining,total;
+    int received(){return total;}
+    boolean reusable(){return finished && persistent && pos==count;}
     Reply(InputStream in){this(in,256*1024);}
     Reply(InputStream in,int cap){this.in=in;limit=cap;}
     private int next() throws IOException{
@@ -131,14 +196,6 @@ final class Reply {
         catch(NumberFormatException e){throw new IOException("HTTP length");}
         if(n<0 || n>limit)throw new IOException("HTTP size limit");
         return n;
-    }
-    private void copy(ByteArrayOutputStream dst,int n)throws IOException{
-        if(n>limit-dst.size())throw new IOException("HTTP size limit");
-        while(n>0){
-            if(pos>=count){next();pos--;}
-            int amount=Math.min(n,count-pos);
-            dst.write(buf,pos,amount);pos+=amount;n-=amount;
-        }
     }
     // Read only headers from the pinned web origin. Never follow a redirect,
     // accept login credentials, or retain arbitrary server-provided fields.
@@ -172,14 +229,13 @@ final class Reply {
         }
         throw new IOException("HTTP visitor");
     }
-    byte[] body()throws IOException{
+    void openBody()throws IOException{
         String s=line();
         if(s.length()<12 || !s.startsWith("HTTP/1."))throw new IOException("HTTP status");
         for(int i=9;i<12;i++)if(s.charAt(i)<'0'||s.charAt(i)>'9')throw new IOException("HTTP status");
         if(!"200".equals(s.substring(9,12)))throw new IOException("HTTP "+s.substring(9,12));
         persistent=s.startsWith("HTTP/1.1 ");
         int length=-1;
-        boolean chunks=false;
         while((s=line()).length()>0){
             int i=s.indexOf(':');
             if(i<1)throw new IOException("HTTP header");
@@ -196,33 +252,87 @@ final class Reply {
                 throw new IOException("HTTP compression");
         }
         if(chunks==(length>=0))throw new IOException("HTTP framing");
-        ByteArrayOutputStream dst=new ByteArrayOutputStream(chunks?8192:length);
-        if(!chunks)copy(dst,length);
-        else for(;;){
-            s=line();int semi=s.indexOf(';');
-            int n=size(semi==-1?s:s.substring(0,semi),16);
-            if(n==0){while(line().length()>0){}break;}
-            copy(dst,n);
-            if(next()!=13 || next()!=10)throw new IOException("HTTP chunk");
+        if(!chunks)remaining=length;
+    }
+    private boolean more()throws IOException{
+        if(remaining>0)return true;
+        if(finished)return false;
+        if(chunks){
+            if(total>0 && (next()!=13 || next()!=10))throw new IOException("HTTP chunk");
+            String line=line();
+            int semi=line.indexOf(';');
+            remaining=size(semi<0?line:line.substring(0,semi),16);
+            if(remaining>limit-total)throw new IOException("HTTP size limit");
+            if(remaining>0)return true;
+            while(line().length()>0){}
+        }
+        finished=true;return false;
+    }
+    public int read()throws IOException{
+        if(!more())return -1;
+        int b=next();remaining--;total++;return b;
+    }
+    public int read(byte[] dst,int off,int len)throws IOException{
+        if(off<0 || len<0 || len>dst.length-off)throw new IndexOutOfBoundsException();
+        if(len==0)return 0;
+        if(!more())return -1;
+        if(pos>=count){next();pos--;}
+        int n=Math.min(len,Math.min(remaining,count-pos));
+        System.arraycopy(buf,pos,dst,off,n);
+        pos+=n;remaining-=n;total+=n;return n;
+    }
+    byte[] body()throws IOException{
+        openBody();
+        ByteArrayOutputStream dst=new ByteArrayOutputStream(chunks?8192:remaining);
+        while(more()){
+            if(pos>=count){next();pos--;}
+            int n=Math.min(remaining,count-pos);
+            dst.write(buf,pos,n);
+            pos+=n;remaining-=n;total+=n;
         }
         return dst.toByteArray();
     }
 }
 
-/** Only retain the required root, data and data.owner fields. Keep numeric IDs as text. */
+/** Retain the requested fields and bounded part list. Keep numeric IDs as text. */
 final class Fields {
     private final String text;
     private final VideoInfo video;
     private final PlayInfo play;
     private Catalog catalog;
-    private int p;
+    private int p,used;
+    private InputStreamReader reader;
+    private char[] block;
+    Fields(InputStream stream,VideoInfo v)throws IOException{
+        text=null;video=v;play=null;
+        reader=new InputStreamReader(stream,"UTF-8");block=new char[2048];
+    }
     Fields(String s,Catalog c){text=s;video=null;play=null;catalog=c;}
     Fields(String s, VideoInfo v){text=s;video=v;play=null;}
     Fields(String s, PlayInfo v){text=s;video=null;play=v;}
+    private int current()throws IOException{
+        if(text!=null)return p<text.length()?text.charAt(p):-1;
+        if(p>=used){
+            if(used<0)return -1;
+            used=reader.read(block,0,block.length);p=0;
+            if(used<=0)return -1;
+        }
+        return block[p];
+    }
+    private char consume()throws IOException{
+        int c=current();
+        if(c<0)throw new IOException("JSON end");
+        p++;return (char)c;
+    }
+    private int nonSpace()throws IOException{
+        int c=current();
+        while(c>=0 && c<=32){p++;c=current();}
+        return c;
+    }
     private char peek()throws IOException{
-        while(p<text.length() && text.charAt(p)<=' ')p++;
-        if(p>=text.length())throw new IOException("JSON end");
-        return text.charAt(p);
+        int c=nonSpace();
+        if(c<0)throw new IOException("JSON end");
+        return (char)c;
     }
     private void expect(char c)throws IOException{
         if(peek()!=c)throw new IOException("JSON syntax");
@@ -231,18 +341,20 @@ final class Fields {
     private String string(boolean take)throws IOException{
         expect('"');
         StringBuffer b=take?new StringBuffer():null;
-        while(p<text.length()){
-            char c=text.charAt(p++);
+        for(;;){
+            char c=consume();
             if(c=='"')return take?b.toString():"";
             if(c<32)throw new IOException("JSON control");
             if(c=='\\'){
-                if(p>=text.length())break;
-                c=text.charAt(p++);
+                c=consume();
                 if(c=='u'){
-                    if(p+4>text.length())break;
-                    try{c=(char)Integer.parseInt(text.substring(p,p+4),16);}
-                    catch(NumberFormatException ex){throw new IOException("JSON unicode");}
-                    p+=4;
+                    int n=0;
+                    for(int j=0;j<4;j++){
+                        int digit=Character.digit(consume(),16);
+                        if(digit<0)throw new IOException("JSON unicode");
+                        n=n*16+digit;
+                    }
+                    c=(char)n;
                 }else{
                     int i="\"\\/bfnrt".indexOf(c);
                     if(i<0)throw new IOException("JSON escape");
@@ -254,7 +366,6 @@ final class Fields {
                 if(b.length()<4096 && (play!=null || b.length()<(catalog==null?512:1024)))b.append(c);
             }
         }
-        throw new IOException("JSON string");
     }
     private String value(int depth,int level,boolean take)throws IOException{
         if(depth>32)throw new IOException("JSON depth");
@@ -274,7 +385,7 @@ final class Fields {
                 else if(video!=null){
                     if(level==2 && "owner".equals(key))nested=3;
                     if(level==2 && "pages".equals(key))nested=4;
-                    if(level==4 && count==0)nested=5;
+                    if(level==4){video.startPart();nested=5;}
                 }else{
                     if(level==2 && "durl".equals(key))nested=6;
                     if(level==6)nested=7;
@@ -292,27 +403,28 @@ final class Fields {
                     if("title".equals(key))video.title=val;
                     if("pic".equals(key))video.picture=Item.picture(val);
                 }else if(level==3 && "name".equals(key))video.owner=val;
-                else if(level==5){
-                    if("cid".equals(key))video.firstCid=val;
-                    if("duration".equals(key))video.firstDuration=val;
-                }
+                else if(level==5)video.partField(key,val);
+                if(level==4)video.endPart();
                 count++;
-                if(level==4 && count>1)video.multipart=true;
                 if(level==6)play.parts++;
                 if(peek()==end)break;
                 expect(',');
             }
             expect(end);return "";
         }
-        int start=p;
-        while(p<text.length() && ",}] \r\n\t".indexOf(text.charAt(p))<0)p++;
-        if(p==start || p-start>64)throw new IOException("JSON token");
-        return take?text.substring(start,p):"";
+        StringBuffer token=take?new StringBuffer():null;
+        int n=0,ch;
+        while((ch=current())>=0 && ",}] \r\n\t".indexOf(ch)<0){
+            if(++n>64)throw new IOException("JSON token");
+            if(take)token.append((char)ch);
+            p++;
+        }
+        if(n==0)throw new IOException("JSON token");
+        return take?token.toString():"";
     }
     void decode()throws IOException{
         if(peek()!='{')throw new IOException("JSON content");
         value(0,1,false);
-        while(p<text.length() && text.charAt(p)<=' ')p++;
-        if(p!=text.length())throw new IOException("JSON trailing");
+        if(nonSpace()>=0)throw new IOException("JSON trailing");
     }
 }

@@ -27,7 +27,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile RemoteSource remote;
     private volatile MediaConnection media;
     private volatile boolean displaying;
-    private static final String KEYS="空格  暂停 / 继续     Back  返回";
+    private static final String KEYS="空格 暂停    J −10秒    L +10秒    Back 返回";
+    private final int resume;
+    private int seekBy,lastSecond,keepUntil;
+    private long nextSave;
+    private boolean playing;
     private final Object gate = new Object();
     private volatile boolean cancelled;
     private boolean wantPause, ended;
@@ -41,15 +45,18 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         this(app,mode,nativeWindow,null);
     }
     Playback(BiliBerry app,int mode,boolean nativeWindow,VideoInfo online) {
+        this(app,mode,nativeWindow,online,0);
+    }
+    Playback(BiliBerry app,int mode,boolean nativeWindow,VideoInfo online,int resume) {
         super(net.rim.device.api.ui.Manager.NO_VERTICAL_SCROLL |
               net.rim.device.api.ui.Manager.NO_HORIZONTAL_SCROLL);
         this.app = app;
         this.mode = mode;
         this.nativeWindow = nativeWindow;
-        this.online=online;
+        this.online=online;this.resume=resume;
         route = online!=null?"360p":(mode==0?"A":"B") + (nativeWindow?" / NATIVE":" / STD");
-        // Do not change the label during playback. A setText may relayout the
-        // parent screen while the video surface is switching to a still frame.
+        // Keep the status label stable across pause and resume to avoid a
+        // relayout while the decoder switches to a still frame.
         status = new LabelField(online==null?route+"     Space: pause / resume     Back: stop":"   Back  取消并返回");
         status.setFont(Font.getDefault().derive(Font.PLAIN, 20));
         status.setBackground(BackgroundFactory.createSolidBackground(Pink.FOCUS));
@@ -74,6 +81,15 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         if(source!=null)source.disconnect();
     }
     protected boolean keyChar(char c, int flags, int time) {
+        if(online!=null && (c=='j'||c=='J'||c=='l'||c=='L')){
+            synchronized(gate){
+                if(!cancelled && displaying){
+                    seekBy=Math.max(-600,Math.min(600,seekBy+((c=='j'||c=='J')?-10:10)));
+                    gate.notifyAll();
+                }
+            }
+            return true;
+        }
         if (c == ' ') {
             synchronized(gate) { wantPause=!wantPause; gate.notifyAll(); }
             return true;
@@ -137,28 +153,81 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             LogBook.note("SPEED ms "+timings+waits);
         }
     }
+    private int second(Player player){
+        try{
+            long us=player.getMediaTime();
+            if(us>=0)return (int)Math.min(99999999L,us/1000000L);
+        }catch(RuntimeException ignored){}
+        return lastSecond;
+    }
+    private void saveProgress(Player player,boolean complete){
+        if(online==null || !playing)return;
+        lastSecond=complete?0:second(player);
+        remember(complete);
+    }
+    private void remember(boolean complete){
+        nextSave=System.currentTimeMillis()+30000L;
+        // If this decoder refused to resume, don't erase an existing position
+        // just because playback restarted at zero. B explicitly resets it.
+        if(!complete && lastSecond<keepUntil)return;
+        keepUntil=0;
+        try{WatchBook.record(online,lastSecond,complete);}
+        catch(RuntimeException e){LogBook.note("WATCH progress unavailable");}
+    }
+    private void seekStatus(final String value){
+        app.invokeLater(new Runnable(){
+            public void run(){
+                if(!cancelled && displaying)status.setText(value+"     "+KEYS);
+            }
+        });
+    }
+    // All time operations stay on the player thread, including during pause.
+    private boolean seek(Player player,int seconds){
+        int end=Integer.parseInt(online.seconds);
+        if(end<2 || remote.stream.getSeekType()!=javax.microedition.media.protocol.SourceStream.RANDOM_ACCESSIBLE){
+            seekStatus("不支持跳转");return false;
+        }
+        int target=Math.min(end-1,Math.max(0,seconds));
+        try{
+            long reached=player.setMediaTime(target*1000000L);
+            if(reached<0){seekStatus("未能跳转");return false;}
+            lastSecond=(int)(reached/1000000L);
+            seekStatus(VideoInfo.clock(lastSecond)+" / "+online.duration());
+            return true;
+        }catch(Exception e){
+            LogBook.note("PLAYER seek unavailable / "+e.getClass().getName());
+            seekStatus("未能跳转");return false;
+        }
+    }
     private void playLoop(Player p) throws Exception {
         boolean paused=false;
-        long budget=online==null?25000L:Long.parseLong(online.seconds)*1000L+120000L;
+        long duration=online==null?0:Long.parseLong(online.seconds);
+        long budget=online==null?25000L:duration==0?Long.MAX_VALUE:duration*1000L+120000L;
         long previous=System.currentTimeMillis();
         for (;;) {
-            boolean next;
+            boolean next;int jump;
             synchronized(gate) {
-                if (!cancelled && !ended && asyncError==null && wantPause==paused) gate.wait(250);
+                if (!cancelled && !ended && asyncError==null && wantPause==paused && seekBy==0) gate.wait(250);
                 if (cancelled) return;
                 if (asyncError!=null) throw new Exception(asyncError);
                 if (ended) return;
-                next=wantPause;
+                next=wantPause;jump=seekBy;seekBy=0;
             }
             long now=System.currentTimeMillis();
             if (!paused) budget-=Math.max(0L,now-previous);
             previous=now;
             if(remote!=null && remote.stream.error()!=null)throw new Exception(remote.stream.error());
             if(!paused && !next)checkClock(p,now);
+            if(online!=null && jump!=0 && seek(p,second(p)+jump)){
+                budget=Math.max(0L,duration-lastSecond)*1000L+120000L;
+                keepUntil=0;
+                if(paused)remember(false);
+            }
+            if(online!=null && !paused && now>=nextSave)saveProgress(p,false);
             if (budget<=0) throw new Exception("playback timeout");
             if (paused!=next) {
                 if (next) {
-                    stage="PAUSE"; p.stop();
+                    stage="PAUSE"; p.stop();saveProgress(p,false);
                 } else {
                     stage="RESUME"; p.start();
                 }
@@ -247,10 +316,14 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 prefetch+=System.currentTimeMillis()-before;
             }
             if (cancelled) return;
+            if(online!=null && resume>0 && !seek(p,resume))keepUntil=resume;
+            if(cancelled)return;
             long starting=System.currentTimeMillis();
             stage="START"; p.start();
             startedAt=System.currentTimeMillis();
             long startup=startedAt-start;
+            playing=true;
+            if(online!=null)remember(false);
             if(remote!=null){
                 timings="detailTLS "+online.detailTLS+" / URL "+(url-start)+" / buffer "+(buffered-url)
                     +" (TLS "+media.firstTLS+") / create "+(created-buffered)+" / realize "+(realized-created)
@@ -277,6 +350,9 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 if (source!=null) detail+=" / "+source.stream.summary();
             }
         } finally {
+            if(p!=null && playing && online!=null){
+                try{saveProgress(p,ended);}catch(Throwable e){LogBook.failure("WATCH",e);}
+            }
             if(remote!=null){
                 remote.disconnect();
                 LogBook.note("MEDIA "+state+" / "+remote.stream.summary());
@@ -292,7 +368,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             if(timings.length()>0)LogBook.note("SPEED ms "+timings+(waits.length()==0?" clock ? / "+remote.stream.delays():waits));
             remote=null;media=null;
             LogBook.save();
-            final String done=state, message=online!=null && state.equals("STOP")?"已停止，按回车重播":route+" / "+detail;
+            final String done=state, message=online!=null && state.equals("STOP")?"已停止，按回车播放":route+" / "+detail;
             app.invokeLater(new Runnable() {
                 public void run() { app.finished(Playback.this,done,message); }
             });

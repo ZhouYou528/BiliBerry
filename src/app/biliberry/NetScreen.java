@@ -15,9 +15,10 @@ final class NetScreen extends MainScreen implements FeedTarget {
     private Bitmap detailImage;
     private final String listPicture;
     private boolean hidden;
-    NetScreen(BiliBerry app,String id,String picture){
+    private String preferred;
+    NetScreen(BiliBerry app,String id,String picture,String cid){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
-        this.app=app;listPicture=picture;
+        this.app=app;listPicture=picture;preferred=cid;
         panel=new ProgressPanel();panel.id=id;panel.screen=this;add(panel);
     }
     void pauseCover(){
@@ -60,7 +61,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
         panel.local=local;
         panel.probes="??????????";panel.probeFailure="";panel.links="";
         panel.playStatus="";
-        active=new Inquiry(this,local,panel.id);
+        active=new Inquiry(this,local,panel.id,preferred);
         panel.show(0,null,null,0);
         try{active.begin();}catch(Throwable e){
             active.cancel();active=null;
@@ -68,8 +69,21 @@ final class NetScreen extends MainScreen implements FeedTarget {
             panel.show(0,null,Codes.reason(e),0);
         }
     }
-    void play(){
-        if(!closed && active==null && !offline && panel.info!=null)app.stream(this,panel.info);
+    void play(){play(false);}
+    void play(boolean restart){
+        if(!closed && active==null && !offline && panel.info!=null)
+            app.stream(this,panel.info,restart?0:panel.resume);
+    }
+    void choosePart(int index){
+        VideoInfo old=panel.info;
+        panel.picking=false;
+        if(old!=null && old.index!=index){
+            if(detailRequest!=null){detailRequest.cancel();detailRequest=null;}
+            old.forget();
+            panel.info=old.select(index);preferred=panel.info.cid;
+            panel.resume=WatchBook.position(panel.info);panel.playStatus="";
+        }
+        panel.refreshPicture();
     }
     void comments(){
         if(panel.info==null)return;
@@ -83,9 +97,21 @@ final class NetScreen extends MainScreen implements FeedTarget {
         if(panel.info!=null)panel.info.forget();
     }
     void played(String result){
-        if(!closed && panel.info!=null)panel.result(result);
+        if(!closed && panel.info!=null){
+            panel.resume=WatchBook.position(panel.info);panel.result(result);
+        }
     }
     protected boolean keyChar(char c,int status,int time){
+        if(panel.picking){
+            if(c==10 || c==13)choosePart(panel.cursor);
+            else if(c==' ')panel.movePart(7);
+            else if(c=='p'||c=='P')panel.movePart(-7);
+            else if(c=='d'||c=='D')panel.toggleParts();
+            else return super.keyChar(c,status,time);
+            return true;
+        }
+        if(panel.info!=null && (c=='d'||c=='D')){panel.toggleParts();return true;}
+        if(panel.info!=null && (c=='b'||c=='B')){play(true);return true;}
         if(c=='c'||c=='C'){comments();return true;}
         if(panel.info!=null && (c=='p'||c=='P'||c==10||c==13)){play();return true;}
         if(c=='l'||c=='L'){app.logs();return true;}
@@ -96,6 +122,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
     }
     protected void makeMenu(Menu menu,int instance){super.makeMenu(menu,instance);Pink.menu(menu);}
     public boolean onClose(){
+        if(panel.picking){panel.toggleParts();return true;}
         closed=true;
         clearDetail();
         if(active!=null)active.cancel();
@@ -111,7 +138,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
                 panel.links=sender.links;
                 panel.show(step,data,error,elapsed);
                 if(data!=null){
-                    detailRequest=sender;
+                    detailRequest=sender;preferred=data.cid;
                     if(data.picture.length()==0)data.picture=listPicture;
                     if(!hidden)resumeCover();
                 }
@@ -128,16 +155,47 @@ final class ProgressPanel extends BerryField {
     VideoInfo info;
     NetScreen screen;
     String id=VideoInfo.ID,playStatus="";
+    boolean picking;
+    int cursor,resume;
+    private int top;
+    void toggleParts(){
+        if(info==null || !info.multipart)return;
+        picking=!picking;cursor=info.index;top=cursor/7*7;invalidate();
+    }
+    void movePart(int delta){
+        cursor=Math.min(info.partCount-1,Math.max(0,cursor+delta));
+        if(cursor<top || cursor>=top+7)top=cursor/7*7;
+        invalidate();
+    }
+    protected boolean navigationMovement(int dx,int dy,int status,int time){
+        if(!picking)return false;
+        if(dy!=0)movePart(dy>0?1:-1);
+        else if(dx!=0)movePart(dx>0?7:-7);
+        return true;
+    }
     protected boolean navigationClick(int status,int time){
+        if(picking){screen.choosePart(cursor);return true;}
         if(info==null)return false;
         screen.play();return true;
     }
     protected boolean touchEvent(net.rim.device.api.ui.TouchEvent e){
-        if(info!=null && e.getEvent()==net.rim.device.api.ui.TouchEvent.CLICK &&
-           e.getY(1)>=312 && e.getY(1)<375){
-            if(e.getX(1)<398)screen.play();
-            else screen.comments();
-            return true;
+        if(info!=null && e.getEvent()==net.rim.device.api.ui.TouchEvent.CLICK){
+            int x=e.getX(1),y=e.getY(1);
+            if(picking){
+                if(y<105)toggleParts();
+                else if(y>=434)movePart(x<320?-7:7);
+                else{
+                    int n=top+(y-105)/47;
+                    if(n<info.partCount)screen.choosePart(n);
+                }
+                return true;
+            }
+            if(y>=312 && y<375){
+                if(x>=456)screen.comments();
+                else if(info.multipart && x>=286)toggleParts();
+                else screen.play();
+                return true;
+            }
         }
         return super.touchEvent(e);
     }
@@ -148,7 +206,8 @@ final class ProgressPanel extends BerryField {
     void refreshPicture(){invalidate();}
     void result(String message){playStatus=message;invalidate();}
     void show(int stage,VideoInfo data,String failure,long ms){
-        step=stage;info=data;error=failure;elapsed=ms;
+        step=stage;info=data;error=failure;elapsed=ms;picking=false;
+        resume=data==null?0:WatchBook.position(data);
         invalidate();
     }
     private String hint(){
@@ -226,7 +285,20 @@ final class ProgressPanel extends BerryField {
         text(g,"全程离线，请稍候。",22,394,w-44,small,Pink.SECOND);
         foot(g,"Back  取消并返回");
     }
+    private void parts(Graphics g,int w){
+        head(g,"选集   "+(cursor+1)+" / "+info.partCount+(info.limited?"+":""));
+        text(g,info.title,24,75,w-48,small,Pink.SECOND);
+        for(int n=top;n<Math.min(top+7,info.partCount);n++){
+            int y=105+(n-top)*47;
+            if(n==cursor)card(g,14,y,w-28,45,Pink.FOCUS,Pink.MAIN);
+            text(g,"P"+(n+1),27,y+10,70,key,n==info.index?Pink.WINE:Pink.SECOND);
+            text(g,info.nameAt(n),104,y+10,w-249,key,Pink.INK);
+            right(g,info.timeAt(n),w-28,y+11,small,Pink.SECOND);
+        }
+        foot(g,"回车  选择      P / 空格  翻页      Back  返回");
+    }
     protected void paint(Graphics g){
+        if(picking){parts(g,getWidth());return;}
         if(local){paintLocal(g);return;}
         int w=getWidth();head(g,"Wi-Fi   /   v"+BiliBerry.VERSION);
         text(g,"视频详情",24,85,274,med,Pink.INK);
@@ -250,14 +322,20 @@ final class ProgressPanel extends BerryField {
                 start=cut;
             }
             text(g,"UP  "+info.owner,x,231,available,small,Pink.SECOND);
-            text(g,(info.multipart?"P1   ·   ":"")+info.duration(),x,263,available,key,Pink.WINE);
-            card(g,20,315,372,58,Pink.MAIN,Pink.MAIN);
-            text(g,"▶   播放"+(info.multipart?"第一 P":"视频"),121,330,246,med,Pink.INK);
-            card(g,404,315,216,58,Pink.WHITE,Pink.LINE);
-            text(g,"C   评论",465,332,140,key,Pink.INK);
-            String line=playStatus.length()>0?playStatus:"360p     /     Wi-Fi";
+            text(g,(info.multipart?"P"+(info.index+1)+" / "+info.partCount+"   ·   ":"")+info.duration(),x,263,available,key,Pink.WINE);
+            int playWidth=info.multipart?259:428;
+            card(g,20,315,playWidth,58,Pink.MAIN,Pink.MAIN);
+            String action=resume>0?"续播  "+VideoInfo.clock(resume):"播放视频";
+            text(g,"▶   "+action,46,330,playWidth-42,med,Pink.INK);
+            if(info.multipart){
+                card(g,291,315,157,58,Pink.WHITE,Pink.LINE);
+                text(g,"D   选集",324,332,112,key,Pink.INK);
+            }
+            card(g,460,315,160,58,Pink.WHITE,Pink.LINE);
+            text(g,"C   评论",495,332,119,key,Pink.INK);
+            String line=playStatus.length()>0?playStatus:info.multipart?info.partTitle():"360p     /     Wi-Fi";
             text(g,line,24,392,w-48,small,Pink.SECOND);
-            foot(g,"回车 / P  播放     R  刷新     L  日志     Back  返回");
+            foot(g,"回车  播放     B  从头     R  刷新     L  日志     Back  返回");
             return;
         }
         for(int i=0;i<4;i++){

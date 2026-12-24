@@ -14,6 +14,7 @@ python3 tools/release.py --zip
 | --- | --- |
 | `python3 tools/test.py --covers` | 列表小图和详情大图 |
 | `python3 tools/test.py --catalog` | 热门、评论和中英文搜索分页 |
+| `python3 tools/test.py --parts` | 多 P 视频的解析、重新定位及第 2 P 的 360p 播放地址 |
 | `python3 tools/test.py --startup` | 从详情到播放地址和 MP4 索引 |
 
 桌面测试使用真实的应用解析器和 TLS 客户端，播放器事件与手机文件系统由测试替身提供。真机仍需检查按键、中文输入、显示和原生解码器。

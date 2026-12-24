@@ -60,6 +60,9 @@ with tempfile.TemporaryDirectory() as folder:
 if '--startup' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call)
+if '--parts' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LivePartsTest')
 if '--catalog' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LiveCatalogTest')

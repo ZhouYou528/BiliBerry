@@ -4,7 +4,7 @@ import java.io.IOException;
 
 /** One bounded response. Only the visible fields survive JSON parsing. */
 final class Catalog {
-    static final int HOT=0,SEARCH=1,COMMENTS=3,LIMIT=10;
+    static final int HOT=0,SEARCH=1,HISTORY=2,COMMENTS=3,LIMIT=10;
     final int mode,page;
     final String query;
     final Item[] items;
@@ -111,7 +111,7 @@ final class Catalog {
 }
 
 final class Item {
-    String bv="",title="",owner="",stat="",time="",picture="";
+    String watchCid="",bv="",title="",owner="",stat="",time="",picture="";
     int titleBreak;
     static String plain(String s){
         return s.replace('\n',' ').replace('\r',' ').replace('\t',' ').trim();

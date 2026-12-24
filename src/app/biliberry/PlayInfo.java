@@ -2,7 +2,7 @@ package app.biliberry;
 
 import java.io.*;
 
-/** One anonymous first-part MP4. Signed paths stay in memory and never enter logs. */
+/** One anonymous MP4 for the selected part. Signed paths stay in memory and never enter logs. */
 final class PlayInfo {
     private String code="",quality="",format="",codec="",size="";
     private boolean preview,dash;

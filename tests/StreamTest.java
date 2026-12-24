@@ -20,11 +20,26 @@ public final class StreamTest {
         ok(bv.equals(VideoInfo.normalize("bv1abcde23Fk ")));
         ok(VideoInfo.normalize("BV1abcde23F?")==null && VideoInfo.normalize("BV1abcde23F\nFoo")==null);
         VideoInfo v=VideoInfo.parse("{\"code\":0,\"data\":{\"title\":\"sample\",\"bvid\":\""+bv+"\",\"cid\":2,\"duration\":35,"+
-                "\"pages\":[{\"cid\":1000000000001,\"duration\":15},{\"cid\":22,\"duration\":20}]}}",bv);
+                "\"pages\":[{\"cid\":1000000000001,\"duration\":15},{\"cid\":22,\"duration\":20,\"part\":\"第二节\"}]}}",bv);
         ok(v.multipart && "1000000000001".equals(v.cid) && "0:15".equals(v.duration()));
         ByteArrayOutputStream request=new ByteArrayOutputStream();
         PlayInfo p=PlayInfo.request(new ByteArrayInputStream(("HTTP/1.1 200 OK\r\nContent-Length: "+data.length()+"\r\n\r\n"+data).getBytes("UTF-8")),request,v);
         ok(request.toString("UTF-8").contains("bvid="+bv+"&cid=1000000000001&qn=16&fnval=1"));
+        v.preparing();v.complete(p);
+        VideoInfo next=v.select(1);
+        ok(next.take()==null && v.take()==p && v.index==0 && v.partCount==2 && next.multipart);
+        ok(next.cid.equals("22") && next.duration().equals("0:20") && next.partTitle().equals("第二节"));
+        ok(v.preferred("22").index==1 && v.preferred("missing")==v && next.select(0).cid.equals(v.cid));
+        request.reset();
+        PlayInfo.request(new ByteArrayInputStream(("HTTP/1.1 200 OK\r\nContent-Length: "+data.length()+"\r\n\r\n"+data).getBytes("UTF-8")),request,next);
+        ok(request.toString("UTF-8").contains("bvid="+bv+"&cid=22&qn=16&fnval=1"));
+        StringBuilder many=new StringBuilder("{\"code\":0,\"data\":{\"bvid\":\""+bv+"\",\"title\":\"test\",\"pages\":[");
+        for(int i=1;i<=257;i++)many.append(i==1?"":",").append("{\"duration\":18,\"cid\":"+i+"}");
+        VideoInfo longList=VideoInfo.parse(many.append("]}}").toString(),bv);
+        ok(longList.limited && longList.partCount==256 && longList.select(255).cid.equals("256"));
+        try{longList.select(256);throw new AssertionError();}catch(IllegalArgumentException expected){count++;}
+        try{VideoInfo.parse(many.toString().replace("\"cid\":2}","\"cid\":-1}"),bv);throw new AssertionError();}
+        catch(IOException expected){count++;}
         ok(p.bytes==9876543 && p.primary.path.endsWith("?tag=1&v=1") && p.backup!=null);
         ok(PlayInfo.parse(data.replace(link,"http://x.invalid/a.mp4")).primary.host.equals(MediaUrl.AKAM));
         rejected(data.replace("\"mp4\"","\"flv\""));
