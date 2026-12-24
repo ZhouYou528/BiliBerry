@@ -16,7 +16,8 @@ final class LiveText implements FeedTarget,Runnable {
     private Catalog segment;
     private int number;
     private final RollingClock motion=new RollingClock();
-    private long clock,requestedAt;
+    private long clock,requestedAt,firstRequest,dataAt;
+    private boolean loggedDraw;
     private LiveSamples samples;
     private boolean retry;
     private int interruptions,maxGap;
@@ -43,8 +44,12 @@ final class LiveText implements FeedTarget,Runnable {
         samples=null;
     }
     private void cancel(){
+        if(requestedAt!=0 && dataAt==0 && System.currentTimeMillis()-requestedAt>=3000L)
+            LogBook.note("DANMAKU no data "+(System.currentTimeMillis()-requestedAt)+"ms / "+
+                (firstRequest==0?"waiting":"requested")+" / retries "+interruptions);
         interrupt();
-        segment=null;number=0;message="";retry=false;requestedAt=0;
+        segment=null;number=0;message="";retry=false;requestedAt=firstRequest=dataAt=0;
+        loggedDraw=false;
     }
     void close(){
         cancel();moving=drawn=preview=false;mode=0;screen.setOverlay(0);
@@ -67,8 +72,12 @@ final class LiveText implements FeedTarget,Runnable {
         retry=false;number=n;
         if(n>999 || !AuthData.id(video.cid)){message="当前视频不支持弹幕";return;}
         message=segment==null || segment.count==0?"正在加载弹幕":"";
-        Catalog page=new Catalog(Catalog.DANMAKU,video.cid+"/"+video.seconds,n,track.length);
-        page.live=samples=new LiveSamples(track.length);
+        Catalog page=Danmaku.playerPage(video,n);
+        samples=page.live;
+        if(firstRequest==0){
+            firstRequest=System.currentTimeMillis();
+            LogBook.note("DANMAKU request / wait "+(firstRequest-requestedAt)+"ms");
+        }
         if(segment==null)segment=new Catalog(page.mode,page.query,n,track.length);
         job=new FeedTask(app,this,page,null);
         try{job.start();}
@@ -86,9 +95,27 @@ final class LiveText implements FeedTarget,Runnable {
         ready();update(clock);bar.refresh();
     }
     private void ready(){
-        if(requestedAt==0 || segment==null || segment.count==0)return;
-        LogBook.note("DANMAKU first data "+(System.currentTimeMillis()-requestedAt)+"ms / retries "+interruptions);
-        requestedAt=0;
+        if(requestedAt==0 || dataAt!=0 || segment==null || segment.count==0)return;
+        dataAt=System.currentTimeMillis();
+        LogBook.note("DANMAKU first data "+(dataAt-requestedAt)+"ms / "+
+            (firstRequest==0?"detail":"load "+(dataAt-firstRequest)+"ms")+" / retries "+interruptions);
+    }
+    private void firstDraw(){
+        if(loggedDraw || dataAt==0)return;
+        loggedDraw=true;
+        long now=System.currentTimeMillis();
+        LogBook.note("DANMAKU first draw "+(now-requestedAt)+"ms / after data "+(now-dataAt)+"ms");
+    }
+    private void startSegment(int n){
+        cancel();number=n;requestedAt=System.currentTimeMillis();interruptions=0;retry=true;
+        LiveSamples warm=video.takeText(n);
+        if(warm==null)return;
+        boolean complete=warm.complete;
+        segment=new Catalog(Catalog.DANMAKU,video.cid+"/"+video.seconds,n,track.length);
+        warm.copyTo(segment);
+        retry=!complete;
+        if(segment.count>0){ready();arrange();}
+        else if(complete)message="这一段暂无弹幕";
     }
     private int rows(){return Math.min(lanes.length,prefs.height()/(prefs.font()+9));}
     private void arrange(){
@@ -113,7 +140,10 @@ final class LiveText implements FeedTarget,Runnable {
             for(int i=segment.count-1;i>=0;i--){
                 Item item=segment.items[i];
                 long age=clock-item.second*1000L;
-                if(age>=0)return age<prefs.period()?item.title:"";
+                if(age>=0){
+                    if(age>=prefs.period())return "";
+                    firstDraw();return item.title;
+                }
             }
         }
         return "";
@@ -134,15 +164,15 @@ final class LiveText implements FeedTarget,Runnable {
         clock=ms;
         if(mode!=0){
             int n=1+(int)(ms/360000L);
-            if(n!=number){
-                cancel();number=n;requestedAt=System.currentTimeMillis();interruptions=0;retry=true;
-            }
+            String before=message;
+            if(n!=number)startSegment(n);
             allowed=screen.canLoadText(job!=null);
             if(!allowed && (job!=null || retry)){
                 // Keep already parsed text on screen while the MP4 recovers.
                 interrupt();retry=true;
                 message=segment==null || segment.count==0?"优先缓冲视频":"";
             }else if(allowed && retry)fetch(n);
+            if(!before.equals(message))bar.refresh();
         }
         visibleCount=0;
         if(mode==1 && segment!=null){
@@ -233,6 +263,7 @@ final class LiveText implements FeedTarget,Runnable {
                 if(row<0 || age>=prefs.period())continue;
                 int x=640-(int)((640+widths[i])*age/prefs.period());
                 int y=laneY(row);
+                if(x<640)firstDraw();
                 g.setColor(0x101018);g.drawText(item.title,x+2,y+2,DrawStyle.ELLIPSIS,460);
                 g.setColor(0xFFFFFF);g.drawText(item.title,x,y,DrawStyle.ELLIPSIS,460);
             }

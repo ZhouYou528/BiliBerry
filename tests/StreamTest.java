@@ -25,9 +25,20 @@ public final class StreamTest {
         ByteArrayOutputStream request=new ByteArrayOutputStream();
         PlayInfo p=PlayInfo.request(new ByteArrayInputStream(("HTTP/1.1 200 OK\r\nContent-Length: "+data.length()+"\r\n\r\n"+data).getBytes("UTF-8")),request,v);
         ok(request.toString("UTF-8").contains("bvid="+bv+"&cid=1000000000001&qn=16&fnval=1"));
+        ok(!p.reusable && request.toString("UTF-8").contains("Connection: close"));
+        request.reset();
+        String http="HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: "+data.length()+"\r\n\r\n"+data;
+        PlayInfo warm=PlayInfo.request(new ByteArrayInputStream(http.getBytes("UTF-8")),request,v,true);
+        ok(warm.reusable && request.toString("UTF-8").contains("Connection: keep-alive"));
+        ok(!PlayInfo.request(new ByteArrayInputStream(http.replace("keep-alive","close").getBytes("UTF-8")),request,v,true).reusable);
         v.preparing();v.complete(p);
+        Catalog first=Danmaku.playerPage(v,1);v.preview(first);
         VideoInfo next=v.select(1);
         ok(next.take()==null && v.take()==p && v.index==0 && v.partCount==2 && next.multipart);
+        ok(next.takeText(1)==null && v.takeText(1)==first.live && v.takeText(1)==null);
+        v.preview(first);ok(v.takeText(2)==null);
+        v.preview(Danmaku.playerPage(next,1));ok(v.takeText(1)==null);
+        v.preview(first);v.forget();ok(v.takeText(1)==null);
         ok(next.cid.equals("22") && next.duration().equals("0:20") && next.partTitle().equals("第二节"));
         ok(v.preferred("22").index==1 && v.preferred("missing")==v && next.select(0).cid.equals(v.cid));
         request.reset();
@@ -99,6 +110,24 @@ public final class StreamTest {
         void cancel(){stopped=true;}
         boolean ranges(){return ranges;}
         void release(){}
+    }
+    static void textPace(){
+        TextPace pace=new TextPace();
+        // Decoder absorbs every block. Even 50s with an empty app-side
+        // window must not starve the text job while both streams advance.
+        for(int t=0;t<=50000;t+=500)
+            ok(pace.steady(t/1000*1000,t,16384*(1+t/500),0)==(t>=1500));
+        ok(!pace.steady(51000,51500,1654784,0)); // GET stalled
+        ok(!pace.steady(51000,52000,1700000,1)); // new range
+        ok(!pace.steady(51000,53500,1800000,1)); // clock stalled
+        ok(!pace.steady(6000,54000,2000000,1)); // backward seek
+        ok(!pace.steady(7000,54500,2100000,1));
+        ok(!pace.steady(60000,55000,2200000,1)); // forward seek
+        pace.reset();
+        for(int t=0;t<5000;t+=500)ok(!pace.steady(t,t,4096,1));
+        pace.reset();
+        for(int t=0;t<5000;t+=500)ok(!pace.steady(6000,t,t*128,1));
+        System.out.println("PASS / 50s draining decoder, first text budget at 1500ms, blocked on stalled reads, clock or seek");
     }
     static void exercise()throws Exception{
         byte[] bytes=new byte[2100007];new Random(42).nextBytes(bytes);
@@ -278,7 +307,7 @@ public final class StreamTest {
         System.out.println("PASS / 100 retained streams release buffers and stop producers");
     }
     public static void main(String[] args)throws Exception{
-        metadata(Paths.get(args[0]));framing();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();lifetimes();
+        metadata(Paths.get(args[0]));framing();textPace();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();lifetimes();
         System.out.println("PASS / "+count+" media checks, 400 seeks, bounded prefetch, restart, abort and origin policy");
     }
 }

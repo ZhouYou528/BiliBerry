@@ -59,7 +59,17 @@ final class FeedTask {
             if(cancelled)return;
             if(speculative && !CoverCache.room()){report("low memory");return;}
             wire.start();
-            if(paths==null)wire.read(page,account);
+            if(paths==null && page.live!=null){
+                // Only the playback segment. The same lane later serves interactive lists.
+                Thread worker=Thread.currentThread();
+                int previous=worker.getPriority();
+                try{
+                    try{worker.setPriority(Thread.MIN_PRIORITY);}catch(SecurityException ignored){}
+                    wire.read(page,account);
+                }finally{
+                    try{worker.setPriority(previous);}catch(SecurityException ignored){}
+                }
+            }else if(paths==null)wire.read(page,account);
             else for(int i=0;i<paths.length && !cancelled;i++){
                 if(paths[i]==null)continue;
                 if(speculative && !CoverCache.room()){reason="low memory";break;}

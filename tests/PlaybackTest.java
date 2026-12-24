@@ -150,6 +150,37 @@ public final class PlaybackTest implements InvocationHandler {
         c.sample(7000,25210,false);check(c.at(25210)==7000);
         System.out.println("PASS / 250 synthetic frames, repeated MMAPI time, jitter, stall, pause and seek");
     }
+    private static void earlyText()throws Exception{
+        VideoInfo v=new VideoInfo();v.seconds="1100";v.cid="33";v.title="sample";
+        for(int i=0;i<3;i++){
+            boolean partial=i==1,wrong=i==2;
+            BiliBerry app=new BiliBerry();app.playerPrefs.change(0,1);
+            Playback view=new Playback(app,2,false,v);
+            PlayerBar bar=new PlayerBar(app,view,v);
+            Catalog text=Danmaku.playerPage(v,2);
+            Item row=new Item();row.title="warm";row.second=361;
+            text.live.publish(0,row);text.live.complete=!partial;
+            v.preparing();v.complete(null);v.preview(text);v.take();
+            FeedTask.last=null;
+            bar.tick(wrong?1000L:361000L,0,false);
+            java.lang.reflect.Field f=PlayerBar.class.getDeclaredField("text");f.setAccessible(true);
+            LiveText overlay=(LiveText)f.get(bar);
+            check(FeedTask.last==null);
+            check(overlay.caption().equals(wrong?"优先缓冲视频":"warm"));
+            java.lang.reflect.Field budget=Playback.class.getDeclaredField("textBudget");
+            budget.setAccessible(true);budget.setInt(view,MediaBuffer.START);
+            bar.tick(wrong?1200L:361200L,1,false);
+            check((FeedTask.last!=null)==(partial || wrong));
+            if(!wrong)check(overlay.caption().equals("warm"));
+            if(partial){
+                budget.setInt(view,MediaBuffer.WAIT);bar.tick(361300L,1,false);
+                check(FeedTask.last.cancelled && overlay.caption().equals("warm"));
+            }
+            bar.close();RecordStore.playerData=null;
+        }
+        FeedTask.last=null;
+        System.out.println("PASS / preview before any spare bytes, partial refill, no duplicate and no wrong segment");
+    }
     private static void controls()throws Exception{
         check(PlayerBar.at(0,60)==0 && PlayerBar.at(640,60)==60 && PlayerBar.at(320,60)==30);
         check(PlayerBar.progress(20000,80)==250 && PlayerBar.progress(20000,0)==0);
@@ -332,7 +363,7 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
-        clockSteps();controls();history();
+        clockSteps();earlyText();controls();history();
         new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);
         System.out.println("PASS / 16 playback scenarios / 55 pauses / resume, seek, denied seek, completion and cancel");
     }

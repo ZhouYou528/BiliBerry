@@ -72,6 +72,17 @@ final class VideoInfo {
     private boolean pending;
     private long readyAt;
     private PlayInfo prepared;
+    private Catalog textPreview;
+
+    // Only the selected part owns this one-shot, in-memory preview. Playback
+    // may take a partial snapshot without joining the network worker.
+    synchronized void preview(Catalog text){textPreview=text;}
+    synchronized LiveSamples takeText(int n){
+        Catalog text=textPreview;textPreview=null;
+        long age=System.currentTimeMillis()-readyAt;
+        if(text==null || text.page!=n || age<0 || age>=90000L || !text.query.equals(cid+"/"+seconds))return null;
+        return text.live;
+    }
 
     // A single short-lived result belongs to this exact selection.
     // A user pressing play immediately can join the request instead of racing it.
@@ -82,7 +93,7 @@ final class VideoInfo {
         pending=false;notifyAll();
     }
     synchronized void forget(){
-        pending=false;prepared=null;notifyAll();
+        pending=false;prepared=null;textPreview=null;notifyAll();
     }
     synchronized PlayInfo take(){
         long until=System.currentTimeMillis()+3500L;
@@ -93,7 +104,7 @@ final class VideoInfo {
         }
         PlayInfo result=prepared;
         long age=System.currentTimeMillis()-readyAt;
-        forget();
+        pending=false;prepared=null;notifyAll();
         return age>=0 && age<90000L ? result:null;
     }
     static String normalize(String input){

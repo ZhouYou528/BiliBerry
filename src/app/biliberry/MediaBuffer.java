@@ -211,6 +211,17 @@ final class MediaBuffer implements SourceStream,Runnable {
         int ahead=end-position;
         return ahead>=3*reserve?START:ahead>=reserve?KEEP:WAIT;
     }
+    // MMAPI may drain our window into its own private buffer as soon as bytes arrive.
+    // Only grant the early path if both the player and the contiguous GET advance.
+    private final TextPace pace=new TextPace();
+    synchronized void resetText(){pace.reset();}
+    synchronized int playingBudget(int seconds,long ms,long now,boolean paused){
+        int normal=textBudget(seconds);
+        if(paused || !ready || closed || failure!=null || position<first || position>end){
+            pace.reset();return normal;
+        }
+        return pace.steady(ms,now,end,generation)?START:normal;
+    }
     synchronized int ahead(){
         return closed || position<first || position>end?0:(end-position)/1024;
     }
@@ -220,5 +231,26 @@ final class MediaBuffer implements SourceStream,Runnable {
     }
     synchronized String summary(){
         return fetched+"/"+size+" B / "+requests+" GET / "+reads+" reads / "+seeks+" seeks";
+    }
+}
+
+/** A media clock alone may coast through a network stall. A growing download
+ * alone may be a decoder probe. Require sustained evidence of both. */
+final class TextPace {
+    private long since=-1,initial,prior,clockAt,dataAt;
+    private int startEnd,lastEnd,epoch;
+    void reset(){since=-1;}
+    boolean steady(long ms,long now,int end,int generation){
+        if(ms<0){reset();return false;}
+        if(since<0 || epoch!=generation || end<lastEnd || ms<prior || ms-prior>2000L ||
+                now<clockAt || now<dataAt || now-clockAt>1500L || now-dataAt>1500L){
+            since=clockAt=dataAt=now;
+            initial=prior=ms;startEnd=lastEnd=end;epoch=generation;
+            return false;
+        }
+        if(ms>prior){clockAt=now;prior=ms;}
+        if(end>lastEnd){dataAt=now;lastEnd=end;}
+        return now-since>=1500L && ms-initial>=1000L && end-startEnd>=16*1024
+            && now-clockAt<=1000L && now-dataAt<=1000L;
     }
 }

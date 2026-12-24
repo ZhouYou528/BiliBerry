@@ -66,6 +66,9 @@ with tempfile.TemporaryDirectory() as folder:
 if '--ota' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LiveOtaTest')
+if '--text-start' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveTextStartTest')
 if '--startup' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call)

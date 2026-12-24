@@ -32,6 +32,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     }
     private void priority(){
         spare=false;textBudget=MediaBuffer.WAIT;
+        RemoteSource source=remote;
+        if(source!=null)source.stream.resetText();
         if(point!=null)app.watch.busy(point);
     }
     private LoadingPanel loadingPanel;
@@ -45,6 +47,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile boolean queued,buffering;
     private int seekTo=-1;
     private long nextUpdate,pausedAt=-1;
+    private boolean usKnown;
     private final int resume;
     private int seekBy,lastSecond;
     private final Object gate = new Object();
@@ -245,12 +248,13 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         if(!pause || pausedAt<0 || force){
             long us=-1L;
             try{us=p.getMediaTime();}catch(RuntimeException unsupported){}
+            usKnown=us>=0;
             pausedAt=us<0?lastSecond*1000L:us/1000L;
             lastSecond=(int)(pausedAt/1000L);
         }
         final long ms=pausedAt;
         final int buffer=remote.stream.buffered();
-        textBudget=buffering?MediaBuffer.WAIT:remote.stream.textBudget(seconds);
+        textBudget=buffering?MediaBuffer.WAIT:remote.stream.playingBudget(seconds,usKnown?ms:-1L,now,pause);
         spare=!buffering && remote.stream.spare(spare);
         app.watch.tick(point,spare && !buffering && CoverCache.room(),point.sample(ms,now,pause));
         queued=true;

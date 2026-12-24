@@ -46,6 +46,8 @@ final class NetScreen extends MainScreen implements FeedTarget {
     }
     void pauseCover(){
         hidden=true;detailImage=null;
+        if(active!=null)active.stopText();
+        if(detailRequest!=null)detailRequest.stopText();
         if(preview!=null){preview.cancel();preview=null;}
     }
     void resumeCover(){
@@ -85,6 +87,8 @@ final class NetScreen extends MainScreen implements FeedTarget {
         panel.probes="??????????";panel.probeFailure="";panel.links="";
         panel.playStatus="";
         active=new Inquiry(this,local,panel.id,preferred);
+        if(!local && !hidden && app.playerPrefs.enabled() && CoverCache.room())
+            active.prepareText(cloudId.equals(panel.id) && cloudCid.equals(preferred)?position:0);
         panel.show(0,null,null,0);
         try{active.begin();}catch(Throwable e){
             active.cancel();active=null;

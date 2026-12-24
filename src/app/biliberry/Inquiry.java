@@ -16,6 +16,14 @@ final class Inquiry implements Runnable {
     private final long started=System.currentTimeMillis();
     private long deadline=started+40000L;
     private VideoInfo warming;
+    private volatile int textSecond=-1;
+    private boolean readingText;
+    void prepareText(int position){textSecond=Math.max(0,position);}
+    synchronized void stopText(){
+        textSecond=-1;
+        // Never abort a pending play URL when the user presses Play.
+        if(readingText)cancel();
+    }
     private volatile boolean finished;
     private boolean cancelled;
     // A native Wi-Fi open cannot be interrupted until it returns a handle.
@@ -72,7 +80,8 @@ final class Inquiry implements Runnable {
         if(finished && warming==null)return;
         cancelled=true;endWarm(null);
         finished=true;notifyAll();
-        LogBook.note((offline?"LOCAL":"NET")+" cancel / "+where());
+        if(readingText)LogBook.note("DANMAKU detail interrupted");
+        else LogBook.note((offline?"LOCAL":"NET")+" cancel / "+where());
         // The existing watchdog is responsible for interrupting I/O.
     }
     private synchronized void endWarm(PlayInfo link){
@@ -93,12 +102,36 @@ final class Inquiry implements Runnable {
         long start=System.currentTimeMillis();
         PlayInfo link=null;
         try{
-            link=PlayInfo.request(session.getInputStream(),session.getOutputStream(),video);
+            link=PlayInfo.request(session.getInputStream(),session.getOutputStream(),video,textSecond>=0);
         }catch(IOException ignored){
             // A server may close an idle HTTP/1.1 connection. Play retries normally.
+        }
+        LogBook.note("API reuse "+(link==null?"miss":"ok")+" / "+(System.currentTimeMillis()-start)+"ms");
+        Catalog text;
+        synchronized(this){
+            if(warming==null || link==null || !link.reusable || textSecond<0){
+                endWarm(link);return;
+            }
+            // Publish playurl first. Keep the same watchdog and socket only
+            // until the detail screen is hidden or its original deadline expires.
+            video.complete(link);
+            int resume=CloudHistory.resume(preferred,textSecond,video);
+            text=Danmaku.playerPage(video,1+resume/360);
+            video.preview(text);readingText=true;
+        }
+        long before=System.currentTimeMillis();
+        try{
+            String request="GET "+text.path()+" HTTP/1.1\r\nHost: "+ApiTLS.HOST+PlayInfo.headers(video.id);
+            OutputStream out=session.getOutputStream();
+            out.write(request.getBytes("UTF-8"));out.flush();
+            Reply response=new Reply(session.getInputStream(),1024*1024);
+            response.openBody();Danmaku.read(response,text);
+            text.live.complete=true;
+            LogBook.note("DANMAKU detail "+text.count+" items / "+(System.currentTimeMillis()-before)+"ms");
+        }catch(IOException ignored){
+            // Optional. A partial segment is still usable and will be refilled in play.
         }finally{
-            endWarm(link);
-            LogBook.note("API reuse "+(link==null?"miss":"ok")+" / "+(System.currentTimeMillis()-start)+"ms");
+            endWarm(null);
         }
     }
     boolean done(){return finished;}
@@ -185,7 +218,7 @@ final class Inquiry implements Runnable {
                 +"ms JSON "+(System.currentTimeMillis()-sent)+"ms");
             result.random=random;
             detail(session,result);
-            try{session.close();}catch(Throwable e){LogBook.failure("NET TLS close",e);}
+            try{session.close();}catch(Throwable e){if(!readingText)LogBook.failure("NET TLS close",e);}
         }catch(SecurityException e){
             finish(null,offline?"PERMISSION / LOCAL":"PERMISSION / Wi-Fi",e);
         }catch(Throwable e){

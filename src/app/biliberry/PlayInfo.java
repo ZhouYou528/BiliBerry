@@ -6,6 +6,7 @@ import java.io.*;
 final class PlayInfo {
     private String code="",quality="",format="",codec="",size="";
     private boolean preview,dash;
+    boolean reusable;
     int parts,bytes;
     MediaUrl primary,backup;
     void field(int level,String key,String value){
@@ -40,16 +41,23 @@ final class PlayInfo {
         if(p.bytes<32 || p.bytes>512*1024*1024)throw new IOException("MP4 SIZE");
         return p;
     }
-    static String headers(String id){
+    static String headers(String id){return headers(id,false);}
+    private static String headers(String id,boolean reuse){
         return "\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+"\r\nReferer: https://www.bilibili.com/video/"+id+
-            "/\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
+            "/\r\nAccept-Encoding: identity\r\nConnection: "+(reuse?"keep-alive":"close")+"\r\n\r\n";
     }
     static PlayInfo request(InputStream in,OutputStream out,VideoInfo v)throws IOException{
+        return request(in,out,v,false);
+    }
+    static PlayInfo request(InputStream in,OutputStream out,VideoInfo v,boolean reuse)throws IOException{
         if(!v.id.equals(VideoInfo.normalize(v.id)) || !VideoInfo.digits(v.cid))throw new IOException("BV");
         String query="GET /x/player/playurl?bvid="+v.id+"&cid="+v.cid+
-            "&qn=16&fnval=1&fnver=0&fourk=0 HTTP/1.1\r\nHost: "+ApiTLS.HOST+headers(v.id);
+            "&qn=16&fnval=1&fnver=0&fourk=0 HTTP/1.1\r\nHost: "+ApiTLS.HOST+headers(v.id,reuse);
         out.write(query.getBytes("UTF-8"));out.flush();
-        return parse(new String(new Reply(in).body(),"UTF-8"));
+        Reply reply=new Reply(in);
+        PlayInfo info=parse(new String(reply.body(),"UTF-8"));
+        info.reusable=reuse && reply.reusable();
+        return info;
     }
 }
 

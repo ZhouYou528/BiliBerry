@@ -17,6 +17,7 @@ python3 tools/release.py --zip
 | `python3 tools/test.py --social` | 匿名检查头像、视频统计、相关视频、楼中楼和两段弹幕 |
 | `python3 tools/test.py --account` | 生成二维码、查询未扫码状态、访客推荐、公开收藏、动态和观看历史的未登录响应 |
 | `python3 tools/test.py --parts` | 多 P 视频的解析、重新定位及第 2 P 的 360p 播放地址 |
+| `python3 tools/test.py --text-start` | 匿名验证详情、播放地址和弹幕共用一条 TLS 连接，不下载视频 |
 | `python3 tools/test.py --startup` | 从详情到播放地址和 MP4 索引 |
 
 桌面测试使用真实的应用解析器和 TLS 客户端，播放器事件与手机文件系统由测试替身提供。真机仍需检查按键、中文输入、显示和原生解码器。

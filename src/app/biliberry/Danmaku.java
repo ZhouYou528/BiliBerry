@@ -72,6 +72,11 @@ final class Danmaku {
         if(live==null)slots[slot]=item;
         else live.publish(slot,item);
     }
+    static Catalog playerPage(VideoInfo video,int n){
+        Catalog page=new Catalog(Catalog.DANMAKU,video.cid+"/"+video.seconds,n,120);
+        page.live=new LiveSamples(page.items.length);
+        return page;
+    }
     static void read(InputStream in,Catalog page)throws IOException{
         Danmaku decoder=new Danmaku(in,page);
         int b;
@@ -89,6 +94,7 @@ final class Danmaku {
  * sorted references at player ticks, never while a socket read holds a lock. */
 final class LiveSamples {
     final Item[] slots;
+    volatile boolean complete;
     private int received,copied;
     LiveSamples(int size){slots=new Item[size];}
     synchronized void publish(int slot,Item item){slots[slot]=item;received++;}
