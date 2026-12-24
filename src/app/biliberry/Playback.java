@@ -68,8 +68,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     void begin() { new Thread(this).start(); }
     void cancel() {
         synchronized(gate) { cancelled=true; gate.notifyAll(); }
-        if(media!=null)media.cancel();
-        if(remote!=null)remote.disconnect();
+        MediaConnection connection=media;
+        RemoteSource source=remote;
+        if(connection!=null)connection.cancel();
+        if(source!=null)source.disconnect();
     }
     protected boolean keyChar(char c, int flags, int time) {
         if (c == ' ') {
@@ -288,6 +290,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             if (source!=null) source.disconnect();
             if(!state.equals("ERR"))LogBook.note("PLAYER "+route+" "+state+" / "+stage);
             if(timings.length()>0)LogBook.note("SPEED ms "+timings+(waits.length()==0?" clock ? / "+remote.stream.delays():waits));
+            remote=null;media=null;
             LogBook.save();
             final String done=state, message=online!=null && state.equals("STOP")?"已停止，按回车重播":route+" / "+detail;
             app.invokeLater(new Runnable() {

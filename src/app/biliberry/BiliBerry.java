@@ -12,7 +12,9 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.4.0";
+    static final String VERSION = "0.4.1";
+    final CoverCache covers=new CoverCache();
+    boolean background;
     private Home home;
     private Playback active;
     private NetScreen origin;
@@ -61,6 +63,7 @@ public final class BiliBerry extends UiApplication {
     void stream(NetScreen from,VideoInfo video){
         if(active!=null || getActiveScreen()!=from)return;
         try{
+            covers.keep(video.picture);
             active=new Playback(this,2,false,video);
             origin=from;
             pushScreen(active);
@@ -72,11 +75,12 @@ public final class BiliBerry extends UiApplication {
         }
     }
     void network(boolean offline){network(offline,VideoInfo.ID);}
-    void network(boolean offline,String id) {
+    void network(boolean offline,String id){network(offline,id,"");}
+    void network(boolean offline,String id,String picture) {
         if (active!=null || getActiveScreen()!=home) return;
         NetScreen view=null;
         try{
-            view=new NetScreen(this,id);
+            view=new NetScreen(this,id,picture);
             pushScreen(view);
             view.retry(offline);
         }catch(Throwable e){
@@ -103,13 +107,18 @@ public final class BiliBerry extends UiApplication {
     }
 
     public void activate(){
+        background=false;
         super.activate();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).start();
+        if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).resumeCover();
     }
 
     public void deactivate() {
+        background=true;
         super.deactivate();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();
+        if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).pauseCover();
+        covers.clear();
         Playback current = active;
         if (current != null) current.cancel();
     }

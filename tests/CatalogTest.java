@@ -39,13 +39,31 @@ public final class CatalogTest {
         String[] urls={"https://i0.hdslb.com.example.com/bfs/archive/a.jpg","//i2.hdslb.com/bfs/archive/../a.jpg",
             "http://i2.hdslb.com/bfs/archive/a.jpg\r\nCookie:x","//i2.hdslb.com/other/a.jpg"};
         for(String url:urls)ok(Item.picture(url).equals(""));
+        String json="{\"code\":0,\"data\":{\"bvid\":\""+id+"\",\"cid\":1,\"duration\":8,\"title\":\"x\",\"pic\":\"//i0.hdslb.com/bfs/archive/a.jpg\"}}";
+        String path=VideoInfo.parse(json,id).picture;
+        ok(Item.validPicture(path) && path.endsWith("@128w_72h_1c.jpg"));
+        ok(!Item.validPicture(path+"?x") && !Item.validPicture(""));
+        ok(VideoInfo.parse(json.replace("i0.hdslb.com","bad.example"),id).picture.equals(""));
         byte[] jpeg={(byte)255,(byte)216,(byte)255,(byte)192,0,8,8,0,72,0,(byte)128,1};
         ok(FeedWire.thumbnail(jpeg));jpeg[9]=2;ok(!FeedWire.thumbnail(jpeg));
         try{new Reply(new ByteArrayInputStream("HTTP/1.1 200 OK\r\nContent-Length: 32769\r\n\r\n".getBytes("UTF-8")),32768).body();throw new AssertionError();}
         catch(IOException e){ok(e.getMessage().equals("HTTP size limit"));}
     }
     static void bookmarks()throws Exception{
-        RecordStore.data=null;VideoInfo v=new VideoInfo();v.title="中文标题";v.owner="作者";v.seconds="301";
+        ByteArrayOutputStream legacy=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(legacy);
+        out.writeByte(1);out.writeUTF(VideoInfo.ID);out.writeUTF("旧版");out.writeUTF("UP");out.writeUTF("1:00");
+        RecordStore.data=legacy.toByteArray();
+        ok(Shelf.index(VideoInfo.ID)==0);
+        VideoInfo v=new VideoInfo();v.id=VideoInfo.ID;
+        v.picture=Item.picture("https://i0.hdslb.com/bfs/archive/old.jpg");
+        Shelf.rememberPicture(v);
+        java.lang.reflect.Field loaded=Shelf.class.getDeclaredField("loaded");
+        loaded.setAccessible(true);loaded.set(null,false);
+        Catalog legacyPage=new Catalog(2,"",1);Shelf.page(legacyPage);
+        ok(legacyPage.items[0].picture.equals(v.picture) && legacyPage.items[0].title.equals("旧版"));
+        Shelf.toggle(v);ok(Shelf.index(VideoInfo.ID)==-1);
+        v.title="中文标题";v.owner="作者";v.seconds="301";
         for(int i=0;i<30;i++){
             v.id="BV1abcde23"+(char)('A'+i/10)+(i%10);
             Shelf.toggle(v);ok(Shelf.index(v.id)==0);
@@ -56,6 +74,9 @@ public final class CatalogTest {
         flag.setAccessible(true);flag.set(null,false);
         String bv=page.items[1].bv;
         ok(Shelf.index(bv)==11);
+        Catalog after=new Catalog(2,"",2);Shelf.page(after);
+        ok(after.items[1].picture.equals(v.picture));
+        ok(RecordStore.data.length<32768);
         v.id=bv;RecordStore.deny=true;Shelf.toggle(v);ok(Shelf.index(bv)==11);
         RecordStore.deny=false;Shelf.toggle(v);ok(Shelf.index(bv)<0);
     }

@@ -1,25 +1,36 @@
 package app.biliberry;
 
 import net.rim.device.api.system.Bitmap;
+import java.io.IOException;
 
-/** A job targets a single page or a snapshot of the visible covers. */
-final class FeedTask implements Runnable {
+interface FeedTarget {
+    void cover(FeedTask task,String path,Bitmap image);
+    void finish(FeedTask task,Catalog page,boolean cover,String error);
+}
+
+/** A list job and a cover job cannot starve each other. Each lane retains
+ * at most one running job and the most recent pending screen snapshot. */
+final class FeedTask {
+    private static final FeedLane lists=new FeedLane(),images=new FeedLane();
     private final BiliBerry app;
-    private final FeedPanel owner;
+    private final FeedTarget owner;
     private final Catalog page;
     private final String[] paths;
     private final FeedWire wire;
+    private final FeedLane lane;
     private volatile boolean cancelled;
-    FeedTask(BiliBerry app,FeedPanel owner,Catalog page,String[] paths){
+    FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){
         this.app=app;this.owner=owner;this.page=page;this.paths=paths;
         wire=new FeedWire(paths!=null);
+        lane=paths==null?lists:images;
     }
-    void cancel(){cancelled=true;wire.cancel();}
-    void start(){new Thread(this).start();}
-    private void image(final String path,byte[] bytes){
+    void cancel(){cancelled=true;lane.remove(this);wire.cancel();}
+    void start(){lane.submit(this);}
+    private void image(final String path,byte[] bytes)throws IOException{
         final Bitmap image=Bitmap.createBitmapFromBytes(bytes,0,bytes.length,1);
-        if(image==null || image.getWidth()!=128 || image.getHeight()!=72)return;
-        app.invokeLater(new Runnable(){
+        if(image==null || image.getWidth()!=128 || image.getHeight()!=72)throw new IOException("thumbnail");
+        // Do not queue an unbounded number of decoded bitmaps on a busy UI.
+        app.invokeAndWait(new Runnable(){
             public void run(){if(!cancelled)owner.cover(FeedTask.this,path,image);}
         });
     }
@@ -28,9 +39,10 @@ final class FeedTask implements Runnable {
             public void run(){if(!cancelled)owner.finish(FeedTask.this,page,paths!=null,error);}
         });
     }
-    public void run(){
+    void execute(){
         long start=System.currentTimeMillis();
         String reason=null;
+        int loaded=0,requested=0;
         try{
             if(paths!=null)Thread.sleep(160);
             if(cancelled)return;
@@ -38,18 +50,43 @@ final class FeedTask implements Runnable {
             if(paths==null)wire.read(page);
             else for(int i=0;i<paths.length && !cancelled;i++){
                 if(paths[i]==null)continue;
-                try{byte[] b=wire.cover(paths[i]);if(!cancelled)image(paths[i],b);}
-                catch(java.io.IOException e){
+                requested++;
+                try{
+                    byte[] b=wire.cover(paths[i]);
+                    if(cancelled)return;
+                    image(paths[i],b);loaded++;
+                }catch(IOException e){
                     reason=wire.reason(e);
-                    if(reason.startsWith("CERT")||reason.equals("TIMEOUT"))break;
-                }
+                    if(reason.startsWith("CERT")||reason.equals("TIMEOUT")||reason.equals("dial busy"))break;
+                }catch(IllegalArgumentException bad){reason="JPEG decode";}
             }
         }catch(Throwable e){reason=wire.reason(e);}
         finally{wire.cancel();}
         if(cancelled)return;
-        String name=paths!=null?"COVER":page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":"COMMENTS";
-        LogBook.note(name+" p"+page.page+" / "+(System.currentTimeMillis()-start)+"ms / "+
+        String name=paths!=null?"COVER "+wire.host()+" "+loaded+"/"+requested:
+            page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":"COMMENTS";
+        LogBook.note(name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
             (reason!=null?reason:paths==null?page.count+" items":"done"));
         report(reason);
+    }
+}
+
+final class FeedLane implements Runnable {
+    private FeedTask next;
+    private boolean running;
+    synchronized void submit(FeedTask job){
+        if(!running){new Thread(this).start();running=true;}
+        next=job;
+    }
+    synchronized void remove(FeedTask job){if(next==job)next=null;}
+    public void run(){
+        for(;;){
+            FeedTask job;
+            synchronized(this){
+                job=next;next=null;
+                if(job==null){running=false;return;}
+            }
+            try{job.execute();}catch(Throwable e){LogBook.failure("FEED worker",e);}
+        }
     }
 }

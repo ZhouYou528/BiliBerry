@@ -1,6 +1,7 @@
 package app.biliberry;
 
 import java.io.OutputStream;
+import java.io.InputStream;
 import java.io.IOException;
 import java.util.Vector;
 import javax.microedition.io.Connector;
@@ -14,12 +15,31 @@ final class LogScreen extends MainScreen {
     private final BiliBerry app;
     private final LogPanel panel;
     private boolean exporting,closed;
+    private long confirmUntil;
     LogScreen(BiliBerry app){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
         this.app=app;panel=new LogPanel();add(panel);
     }
     protected void makeMenu(Menu menu,int instance){super.makeMenu(menu,instance);Pink.menu(menu);}
     protected boolean keyChar(char c,int status,int time){
+        if(c=='x'||c=='X'){
+            long now=System.currentTimeMillis();
+            if(now<confirmUntil && confirmUntil-now<=4000L){
+                confirmUntil=0;LogBook.clear();panel.refresh();
+                panel.status(LogBook.persistent()?"已清空运行日志，导出文件保留":"已清空内存日志，本机存储不可用");
+            }else{
+                confirmUntil=now+4000L;
+                panel.status("4 秒内再按 X 清空日志，导出文件保留");
+            }
+            return true;
+        }
+        confirmUntil=0;
+        if(c=='m'||c=='M'){
+            Runtime vm=Runtime.getRuntime();
+            panel.status("Java 可用 "+(vm.freeMemory()/1024)+" / "+(vm.totalMemory()/1024)+
+                " KiB     封面 "+app.covers.count()+"/6     日志 "+LogBook.read().length()+" 字符");
+            return true;
+        }
         if(c=='e'||c=='E'){exportText();return true;}
         if(c=='r'||c=='R'){panel.refresh();return true;}
         if(c==' '||c=='n'||c=='N'){panel.move(1);return true;}
@@ -36,7 +56,7 @@ final class LogScreen extends MainScreen {
             public void run(){
                 String result;
                 try{
-                    String name="BiliBerry-"+System.currentTimeMillis()+".txt";
+                    String name="BiliBerry-latest.txt";
                     result=LogExport.save(name,LogBook.read());
                 }catch(SecurityException e){
                     LogBook.failure("EXPORT permission",e);
@@ -65,7 +85,8 @@ final class LogScreen extends MainScreen {
 final class LogExport {
     private static final String[] folders={"SDCard/","store/home/user/documents/","store/home/user/"};
     private static final String[] labels={"存储卡根目录","手机文档","手机用户目录"};
-    static String save(String name,String history)throws IOException{
+    private static final String HEADER="BiliBerry / local log snapshot v1\r\n";
+    static synchronized String save(String name,String history)throws IOException{
         for(int i=0;i<folders.length;i++){
             try{
                 write(folders[i]+name,history);
@@ -84,11 +105,19 @@ final class LogExport {
     static void write(String path,String history)throws IOException{
         FileConnection file=(FileConnection)Connector.open("file:///"+path,Connector.READ_WRITE);
         try{
-            if(file.exists())throw new IOException("Already exists");
-            file.create();
+            if(file.exists()){
+                // Never truncate a pre-existing, unrelated file at this path.
+                if(!path.endsWith("-latest.txt"))throw new IOException("Already exists");
+                InputStream in=file.openInputStream();
+                try{
+                    for(int i=0;i<HEADER.length();i++)
+                        if(in.read()!=HEADER.charAt(i))throw new IOException("Not a BiliBerry log");
+                }finally{in.close();}
+                file.truncate(0);
+            }else file.create();
             OutputStream out=file.openOutputStream();
             try{
-                StringBuffer text=new StringBuffer("BiliBerry "+BiliBerry.VERSION+" / local time\r\n");
+                StringBuffer text=new StringBuffer(HEADER+"BiliBerry "+BiliBerry.VERSION+" / local time\r\n");
                 for(int i=0;i<history.length();i++){
                     char c=history.charAt(i);
                     if(c=='\n')text.append('\r');
@@ -155,6 +184,6 @@ final class LogPanel extends BerryField {
             String line=(String)lines.elementAt(i+page*rows);
             text(g,line,26,124+25*i,w-51,small,line.indexOf("ERROR")>=0?Pink.WINE:Pink.INK);
         }
-        foot(g,"P / 空格  翻页     R  刷新     E  导出     Back  返回");
+        foot(g,"P/空格 翻页    R 刷新    M 内存    E 导出    X 清空    Back 返回");
     }
 }

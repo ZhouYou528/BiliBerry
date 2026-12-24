@@ -102,7 +102,7 @@ def log_test(folder, home, jar, root, call):
             java.io.OutputStream openOutputStream();
         }''',
         'javax.microedition.io.file.FileConnection':'''public interface FileConnection extends javax.microedition.io.Connection {
-            boolean exists();void create();java.io.OutputStream openOutputStream();
+            boolean exists();void create();void truncate(long n);java.io.InputStream openInputStream();java.io.OutputStream openOutputStream();
         }''',
         'javax.microedition.io.Connector':'''public class Connector {
             public static Connection test;
@@ -247,6 +247,40 @@ def startup_test(folder, home, jar, root, call, name='LiveStartupTest'):
             }
         }'''
     }
+    if name in ('CoverTest','LiveCoverTest'):
+        classes['net.rim.device.api.system.Bitmap']='''public class Bitmap {
+            public static Bitmap createBitmapFromBytes(byte[] b,int offset,int count,int scale){
+                try{
+                    java.awt.image.BufferedImage image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(b,offset,count));
+                    if(image.getWidth()!=128 || image.getHeight()!=72 || scale!=1)throw new AssertionError();
+                    return new Bitmap();
+                }catch(java.io.IOException e){throw new IllegalArgumentException();}
+            }
+            public int getWidth(){return 128;}
+            public int getHeight(){return 72;}
+        }'''
+        classes['app.biliberry.BiliBerry']='''final class BiliBerry {
+            void invokeAndWait(Runnable r){r.run();}
+            void invokeLater(Runnable r){r.run();}
+        }'''
+    if name=='CoverTest':
+        classes['javax.microedition.io.Connector']='''public class Connector {
+            public static int opens;
+            public static final java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(1),
+                resume=new java.util.concurrent.CountDownLatch(1), closed=new java.util.concurrent.CountDownLatch(1);
+            public static Connection open(String name,int mode,boolean timeout)throws java.io.IOException{
+                opens++;
+                if(name.startsWith("socket://i2.hdslb.com:"))throw new java.io.IOException("backup fixture");
+                if(!name.startsWith("socket://i1.hdslb.com:"))throw new AssertionError();
+                entered.countDown();
+                try{resume.await();}catch(InterruptedException e){throw new java.io.IOException("interrupted");}
+                return new StreamConnection(){
+                    public void close(){closed.countDown();}
+                    public java.io.InputStream openInputStream(){throw new AssertionError();}
+                    public java.io.OutputStream openOutputStream(){throw new AssertionError();}
+                };
+            }
+        }'''
     files=[]
     for key,body in classes.items():
         path=folder/(key.replace('.','/')+'.java')

@@ -51,17 +51,20 @@ with tempfile.TemporaryDirectory() as folder:
     call(HOME/'bin/javac','-encoding','UTF-8','-classpath',deps,'-d',w,
          ROOT/'tests/StreamTest.java',ROOT/'tests/LiveMediaTest.java')
     cp=os.pathsep.join(map(str,[w,jar,API]))
-    call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.StreamTest',ROOT/'tests')
+    call(HOME/'bin/java','-Xmx24m','-Xverify:all','-cp',cp,'app.biliberry.StreamTest',ROOT/'tests')
     if '--media' in sys.argv:
         call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.LiveMediaTest')
-from desktop import log_test
+from desktop import log_test, startup_test
 with tempfile.TemporaryDirectory() as folder:
     log_test(Path(folder),HOME,jar,ROOT,call)
 if '--startup' in sys.argv:
-    from desktop import startup_test
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call)
 if '--catalog' in sys.argv:
-    from desktop import startup_test
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LiveCatalogTest')
+with tempfile.TemporaryDirectory() as folder:
+    startup_test(Path(folder),HOME,jar,ROOT,call,'CoverTest')
+if '--covers' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveCoverTest')

@@ -38,7 +38,7 @@ final class RemoteSource extends DataSource {
 final class MediaBuffer implements SourceStream,Runnable {
     private final MediaPipe pipe;
     private final int size,target,history;
-    private final byte[] buffer;
+    private byte[] buffer;
     private int first,position,end,generation;
     private int seeks,requests,reads,jumps,forward;
     private long fetched,blocked;
@@ -69,7 +69,7 @@ final class MediaBuffer implements SourceStream,Runnable {
         check();
     }
     void shutdown(){
-        synchronized(this){if(closed)return;closed=true;notifyAll();}
+        synchronized(this){if(closed)return;closed=true;buffer=null;notifyAll();}
         pipe.cancel();
     }
     public void run(){

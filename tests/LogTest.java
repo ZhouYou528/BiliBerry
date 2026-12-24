@@ -13,8 +13,10 @@ public class LogTest implements FileConnection,StreamConnection {
     public void close(){closed=true;}
     public boolean exists(){return created;}
     public void create(){created=true;}
+    public void truncate(long n){if(n!=0)throw new AssertionError();bytes.reset();}
     public OutputStream openOutputStream(){return bytes;}
     public InputStream openInputStream(){
+        if(created)return new ByteArrayInputStream(bytes.toByteArray());
         return new InputStream(){
             public int read(){throw new NoClassDefFoundError();}
         };
@@ -120,6 +122,14 @@ public class LogTest implements FileConnection,StreamConnection {
         check(file.bytes.toString("UTF-8").contains("example.Missing 第二行\r\n"));
         try{LogExport.write("SDCard/BiliBerry-1.txt","different");throw new AssertionError();}
         catch(IOException expected){check(!file.bytes.toString("UTF-8").contains("different"));}
+        String latest="BiliBerry-latest.txt";
+        Connector.test=file=new LogTest();
+        for(int i=0;i<100;i++)check(LogExport.save(latest,"first-long-content-"+i).contains("存储卡根目录"));
+        check(LogExport.save(latest,"end").contains("存储卡根目录"));
+        check(file.bytes.toString("UTF-8").endsWith("end") && file.bytes.size()<130);
+        file.bytes.reset();file.bytes.write("private text".getBytes("UTF-8"));
+        try{LogExport.write("SDCard/"+latest,"secret");throw new AssertionError();}
+        catch(IOException e){check(file.bytes.toString("UTF-8").equals("private text"));}
         Connector.unavailable=1;Connector.test=file=new LogTest();
         check(LogExport.save("x.txt","测试").contains("手机文档"));
         check(file.closed && file.bytes.toString("UTF-8").contains("测试"));
@@ -139,6 +149,8 @@ public class LogTest implements FileConnection,StreamConnection {
         LogBook.save();
         check(LogBook.read().length()<=12288 && LogBook.read().endsWith("EVENT 899\n"));
         check(!LogBook.read().contains("EVENT 0\n"));
+        LogBook.clear();
+        check(LogBook.read().length()==0 && RecordStore.data.length==0);
         RecordStore.deny=true;
         LogBook.failure("TEST",new IOException("newest"));
         check(!LogBook.persistent() && LogBook.read().contains("newest") && LogBook.read().contains("RAM only"));

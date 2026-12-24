@@ -13,8 +13,8 @@ public final class LiveCatalogTest {
         }finally{w.cancel();}
     }
     public static void main(String[] args)throws Exception{
-        Catalog hot=load(0,"",1),second=load(0,"",2),results=load(1,"黑莓",1);
-        ok(hot.count==10 && second.count>0 && results.count>0);
+        Catalog hot=load(0,"",1),second=load(0,"",2);
+        ok(hot.count==10 && second.count>0);
         ok(!hot.items[0].bv.equals(second.items[0].bv));
         FeedWire w=new FeedWire(true);w.start();
         try{
@@ -34,6 +34,9 @@ public final class LiveCatalogTest {
         ok(VideoInfo.digits(video.aid));
         Catalog comments=load(3,video.aid,1);
         if(comments.count>0)ok(comments.items[0].title.length()>0);
-        System.out.println("PASS / public lists, Chinese search, small covers, detail and public replies");
+        System.out.println("PASS / public lists, small covers, detail and public replies");
+        // Search can be refused independently of the catalog and cover CDN.
+        ok(load(1,"黑莓",1).count>0);
+        System.out.println("PASS / Chinese search");
     }
 }

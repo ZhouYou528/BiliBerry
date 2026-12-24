@@ -28,3 +28,7 @@ mkdir -p build/route
 javac -encoding UTF-8 -cp build/client.jar -d build/route tests/RouteCheck.java
 java -Xverify:all -cp build/route:build/client.jar app.biliberry.RouteCheck
 ```
+
+## 0.4.1 封面复测
+
+同一桌面网络下，0.4.0 的热门列表首张图片耗时 12,673 毫秒。0.4.1 优先使用 i1，首次复测为 529 毫秒，另一次为 718 毫秒。三张均成功解码为 128 × 72。详情与列表使用同一路径，缓存命中时无需另发请求。本次没有调整视频 CDN 的选择顺序。

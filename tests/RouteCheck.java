@@ -36,7 +36,7 @@ public final class RouteCheck {
  }
  static int image(BBClient c,String host,String path)throws Exception{
     OutputStream out=c.getOutputStream();
-    String head="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/0.4.0\r\nReferer: https://www.bilibili.com/\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n";
+    String head="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+"\r\nReferer: https://www.bilibili.com/\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n";
     out.write(head.getBytes("UTF-8"));out.flush();
     byte[] bytes=new Reply(c.getInputStream(),32768).body();
     require(FeedWire.thumbnail(bytes));return bytes.length;
@@ -66,7 +66,7 @@ public final class RouteCheck {
             if(u!=null)probe(round+1,k==0?"primary":"backup",u.host,u,p.bytes,null);
         }
         for(int j=0;j<2;j++){
-            int k=(round+j)%2;probe(round+1,"pic"+(2-k),images[k],null,0,pic);
+            int k=(round+j)%2;probe(round+1,"pic"+(1+k),images[k],null,0,pic);
         }
     }
  }

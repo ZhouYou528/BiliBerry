@@ -2,7 +2,7 @@ package app.biliberry;
 import net.rim.device.api.ui.*;
 import net.rim.device.api.system.Bitmap;
 
-final class FeedPanel extends BerryField {
+final class FeedPanel extends BerryField implements FeedTarget {
     private final BiliBerry app;
     private final Home screen;
     private final String aid;
@@ -14,9 +14,6 @@ final class FeedPanel extends BerryField {
     private final Font meta=Font.getDefault().derive(Font.PLAIN,17);
     private final Font badge=Font.getDefault().derive(Font.BOLD,15);
     private final Font brand=Font.getDefault().derive(Font.BOLD,28);
-    private final Bitmap[] images=new Bitmap[6];
-    private final String[] keys=new String[6];
-    private int write;
     private Catalog current,hot,pending,failed;
     private int selected,top,hotFocus,hotTop,option;
     private FeedTask job;
@@ -26,7 +23,7 @@ final class FeedPanel extends BerryField {
     private int lineCount,lineTop;
     FeedPanel(BiliBerry a,Home h,String id){app=a;screen=h;aid=id;comments=id!=null;}
     void resume(){
-        if(shown)return;shown=true;
+        if(shown || app.background)return;shown=true;
         if(pending!=null)request(pending.mode,pending.query,pending.page);
         else if(current==null && failed==null)request(comments?3:0,comments?aid:"",1);
         else if(current!=null && current.mode==Catalog.SAVED)shelf(current.page,selected);
@@ -39,7 +36,7 @@ final class FeedPanel extends BerryField {
         Catalog c=new Catalog(Catalog.SAVED,"",p);Shelf.page(c);
         if(p>1 && c.count==0){shelf(p-1,9);return;}
         current=c;selected=Math.max(0,Math.min(c.count-1,focus));
-        top=Math.max(0,selected-2);invalidate();
+        top=Math.max(0,selected-2);invalidate();covers();
     }
     private void remember(){
         if(current!=null && current.mode==Catalog.HOT){
@@ -55,34 +52,24 @@ final class FeedPanel extends BerryField {
         job=new FeedTask(app,this,pending,null);
         try{job.start();}catch(Throwable e){finish(job,pending,false,"memory");}
     }
-    void finish(FeedTask who,Catalog c,boolean cover,String error){
+    public void finish(FeedTask who,Catalog c,boolean cover,String error){
         if(who!=job || !shown)return;
         job=null;
         if(cover)return;
         pending=null;
         if(error!=null){
             failed=c;
-            message(error.startsWith("API ")?error+"   服务暂不可用，按 R 重试":
+            message("HTTP 412".equals(error)?"B 站未接受请求 (412)，请稍后重试":
+                error.startsWith("API ")?error+"   服务暂不可用，按 R 重试":
                 error.startsWith("CERT")?"请检查时间及证书，按 L 查看日志":"加载失败，检查 Wi-Fi 后按 R 重试");
             return;
         }
         if(c.count==0 && c.page>1 && current!=null){current.more=false;message("已到最后一页");return;}
         current=c;selected=top=0;notice="";remember();invalidate();covers();
     }
-    private Bitmap cached(String path){
-        for(int i=0;i<keys.length;i++)if(path.equals(keys[i]))return images[i];
-        return null;
-    }
-    void cover(FeedTask who,String path,Bitmap image){
-        if(who!=job || !shown || cached(path)!=null)return;
-        // Never evict another currently visible row.
-        for(int n=0;n<keys.length;n++){
-            boolean visible=false;
-            for(int i=top;i<Math.min(top+3,current.count);i++)
-                if(current.items[i].picture.equals(keys[write]))visible=true;
-            int slot=write;write=(write+1)%keys.length;
-            if(!visible){keys[slot]=path;images[slot]=image;invalidate();break;}
-        }
+    public void cover(FeedTask who,String path,Bitmap image){
+        if(who!=job || !shown)return;
+        app.covers.put(path,image,current,top);invalidate();
     }
     private void covers(){
         if(comments || !shown || current==null || pending!=null || menuOpen)return;
@@ -90,7 +77,7 @@ final class FeedPanel extends BerryField {
         String[] paths=new String[3];int count=0;
         for(int i=top;i<Math.min(top+3,current.count);i++){
             String path=current.items[i].picture;
-            if(path.length()>0 && cached(path)==null)paths[count++]=path;
+            if(path.length()>0 && app.covers.get(path)==null)paths[count++]=path;
         }
         if(count>0){
             job=new FeedTask(app,this,current,paths);
@@ -142,7 +129,7 @@ final class FeedPanel extends BerryField {
         if(failed!=null){retry();return;}
         if(pending!=null || current==null || current.count==0)return;
         if(comments){expand();return;}
-        remember();app.network(false,current.items[selected].bv);
+        remember();app.network(false,current.items[selected].bv,current.items[selected].picture);
     }
     void next(int d){
         if(reading){moveText(9*d);return;}
@@ -267,7 +254,7 @@ final class FeedPanel extends BerryField {
         }
     }
     private void picture(Graphics g,Item item,int rank,int y){
-        int x=23;Bitmap image=cached(item.picture);
+        int x=23;Bitmap image=app.covers.get(item.picture);
         if(image!=null)g.drawBitmap(x,y,128,72,image,0,0);
         else{
             g.setColor(0xF8E8EF);g.fillRoundRect(x,y,128,72,12,12);

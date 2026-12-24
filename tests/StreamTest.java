@@ -222,8 +222,28 @@ public final class StreamTest {
         pending.start();ok(reading.await(2,TimeUnit.SECONDS));
         b.shutdown();pending.join(2000);ok(!pending.isAlive());
     }
+    static void lifetimes()throws Exception{
+        java.lang.reflect.Field bytes=MediaBuffer.class.getDeclaredField("buffer");
+        bytes.setAccessible(true);
+        byte[] data=new byte[1024*1024];
+        System.arraycopy("ftyp".getBytes("UTF-8"),0,data,4,4);
+        // Keep the stream objects reachable, just as a native player might.
+        MediaBuffer[] held=new MediaBuffer[100];
+        for(int i=0;i<held.length;i++){
+            final CountDownLatch exit=new CountDownLatch(2);
+            Memory pipe=new Memory(data){
+                void release(){exit.countDown();}
+            };
+            MediaBuffer s=held[i]=MediaBuffer.online(pipe,data.length);
+            s.prime();ok(((byte[])bytes.get(s)).length==832*1024);
+            s.shutdown();s.shutdown();
+            ok(bytes.get(s)==null && pipe.stopped);
+            ok(exit.await(2,TimeUnit.SECONDS));
+        }
+        System.out.println("PASS / 100 retained streams release buffers and stop producers");
+    }
     public static void main(String[] args)throws Exception{
-        metadata(Paths.get(args[0]));framing();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();
+        metadata(Paths.get(args[0]));framing();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();lifetimes();
         System.out.println("PASS / "+count+" media checks, 400 seeks, bounded prefetch, restart, abort and origin policy");
     }
 }

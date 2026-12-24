@@ -8,7 +8,7 @@ import java.io.ByteArrayOutputStream;
 /** Anonymous public metadata. Use the first part, even if the root cid is different. */
 final class VideoInfo {
     static final String ID="BV1ZDgD6iEyF";
-    String title="", owner="", cid="", id="", code="", seconds="";
+    String picture="",title="", owner="", cid="", id="", code="", seconds="";
     int responseBytes;
     long detailTLS;
     String aid="",firstCid="",firstDuration="";
@@ -258,6 +258,7 @@ final class Fields {
                     if("cid".equals(key))video.cid=val;
                     if("duration".equals(key))video.seconds=val;
                     if("title".equals(key))video.title=val;
+                    if("pic".equals(key))video.picture=Item.picture(val);
                 }else if(level==3 && "name".equals(key))video.owner=val;
                 else if(level==5){
                     if("cid".equals(key))video.firstCid=val;

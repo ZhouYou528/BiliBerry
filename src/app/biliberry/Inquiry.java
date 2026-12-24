@@ -16,6 +16,19 @@ final class Inquiry implements Runnable {
     private long deadline=started+40000L;
     private VideoInfo warming;
     private volatile boolean finished;
+    private boolean cancelled;
+    // A native Wi-Fi open cannot be interrupted until it returns a handle.
+    // Bound abandoned detail workers even if a user repeatedly opens and exits.
+    private static int workers;
+    private boolean reserved;
+    private static synchronized boolean reserve(){
+        if(workers>=2)return false;
+        workers++;return true;
+    }
+    private synchronized void finishedWorker(){
+        if(reserved){reserved=false;releaseSlot();}
+    }
+    private static synchronized void releaseSlot(){workers--;}
     private volatile int stage;
     private volatile ApiTLS tls;
     private volatile LocalChecks checks;
@@ -26,9 +39,8 @@ final class Inquiry implements Runnable {
     Inquiry(NetScreen view,boolean offline){this(view,offline,VideoInfo.ID);}
     Inquiry(NetScreen view,boolean offline,String id){this.view=view;this.offline=offline;videoId=id;}
     void begin(){
-        final Thread worker=new Thread(this);
-        worker.start();
-        new Thread(new Runnable(){
+        Thread worker=new Thread(this);
+        Thread timer=new Thread(new Runnable(){
             public void run(){
                 synchronized(Inquiry.this){
                     while(!finished || warming!=null){
@@ -37,19 +49,27 @@ final class Inquiry implements Runnable {
                         try{Inquiry.this.wait(left);}catch(InterruptedException e){break;}
                     }
                     if(warming!=null)endWarm(null);
-                    else if(finished)return;
-                    else finish(null,"TIMEOUT",null);
+                    else if(finished && !cancelled)return;
+                    else if(!finished)finish(null,"TIMEOUT",null);
                 }
                 release();
             }
-        }).start();
+        });
+        if(!reserve()){finish(null,"Wi-Fi busy",null);return;}
+        reserved=true;
+        boolean startedWorker=false;
+        try{
+            timer.start();worker.start();startedWorker=true;
+        }finally{
+            if(!startedWorker){cancel();finishedWorker();}
+        }
     }
     synchronized void cancel(){
         if(finished && warming==null)return;
-        endWarm(null);
+        cancelled=true;endWarm(null);
         finished=true;notifyAll();
         LogBook.note((offline?"LOCAL":"NET")+" cancel / "+where());
-        new Thread(new Runnable(){public void run(){release();LogBook.save();}}).start();
+        // The existing watchdog is responsible for interrupting I/O.
     }
     private synchronized void endWarm(PlayInfo link){
         if(warming!=null){
@@ -127,6 +147,7 @@ final class Inquiry implements Runnable {
     }
     public void run(){
         try{
+            if(finished)return;
             if(offline){
                 LogBook.note("LOCAL BiliBerry "+BiliBerry.VERSION+" / self-test");
                 step(2);
@@ -166,6 +187,6 @@ final class Inquiry implements Runnable {
             String why=e.getMessage();
             if(stage==3 && why!=null && (why.startsWith("HTTP ")||why.startsWith("API ")||why.startsWith("JSON "))) msg=why;
             finish(null,msg,e);
-        }finally{endWarm(null);release();}
+        }finally{endWarm(null);release();tls=null;checks=null;finishedWorker();}
     }
 }

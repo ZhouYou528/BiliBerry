@@ -1,20 +1,49 @@
 package app.biliberry;
 import net.rim.device.api.ui.Graphics;
+import net.rim.device.api.system.Bitmap;
 import net.rim.device.api.ui.Manager;
 import net.rim.device.api.ui.container.MainScreen;
 import net.rim.device.api.ui.component.Menu;
 
-final class NetScreen extends MainScreen {
+final class NetScreen extends MainScreen implements FeedTarget {
     private final BiliBerry app;
     private final ProgressPanel panel;
     private Inquiry active;
     private Inquiry detailRequest;
     private boolean closed,offline;
-    NetScreen(BiliBerry app,String id){
+    private FeedTask preview;
+    private final String listPicture;
+    private boolean hidden;
+    NetScreen(BiliBerry app,String id,String picture){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
-        this.app=app;
+        this.app=app;listPicture=picture;
         panel=new ProgressPanel();panel.id=id;panel.screen=this;add(panel);
     }
+    void pauseCover(){
+        hidden=true;
+        if(preview!=null){preview.cancel();preview=null;}
+    }
+    void resumeCover(){
+        if(app.background)return;
+        hidden=false;
+        if(closed || panel.info==null || preview!=null)return;
+        String path=panel.info.picture;
+        panel.refreshPicture();
+        if(path.length()==0 || app.covers.get(path)!=null)return;
+        preview=new FeedTask(app,this,null,new String[]{path});
+        try{preview.start();}catch(Throwable e){preview=null;LogBook.failure("COVER start",e);}
+    }
+    protected void onObscured(){pauseCover();super.onObscured();}
+    protected void onExposed(){super.onExposed();resumeCover();}
+    protected void onUndisplay(){pauseCover();super.onUndisplay();}
+    public void cover(FeedTask who,String path,Bitmap image){
+        if(preview!=who || hidden || closed || panel.info==null || !panel.info.picture.equals(path))return;
+        app.covers.put(path,image,null,0);panel.refreshPicture();
+    }
+    public void finish(FeedTask who,Catalog page,boolean cover,String error){
+        if(preview==who)preview=null;
+    }
+    Bitmap picture(){return app.covers.get(panel.info.picture);}
     void retry(boolean local){
         if(closed||active!=null)return;
         clearDetail();
@@ -44,6 +73,7 @@ final class NetScreen extends MainScreen {
         panel.saved=Shelf.index(panel.info.id)>=0;panel.result(message);
     }
     private void clearDetail(){
+        if(preview!=null){preview.cancel();preview=null;}
         if(detailRequest!=null){detailRequest.cancel();detailRequest=null;}
         if(panel.info!=null)panel.info.forget();
     }
@@ -76,7 +106,12 @@ final class NetScreen extends MainScreen {
                 panel.probeFailure=sender.probeFailure;
                 panel.links=sender.links;
                 panel.show(step,data,error,elapsed);
-                if(data!=null)detailRequest=sender;
+                if(data!=null){
+                    detailRequest=sender;
+                    if(data.picture.length()==0)data.picture=listPicture;
+                    if(panel.saved)Shelf.rememberPicture(data);
+                    if(!hidden)resumeCover();
+                }
                 if(data!=null || error!=null || step==Inquiry.LOCAL_PASS)active=null;
             }
         });
@@ -109,6 +144,7 @@ final class ProgressPanel extends BerryField {
     private long elapsed;
     private final String[] stages={"准备","Wi-Fi","TLS 1.2","API"};
     private final String[] messages={"准备安全连接","连接 api.bilibili.com","TLS 握手与证书校验","读取公开视频信息"};
+    void refreshPicture(){invalidate();}
     void result(String message){playStatus=message;invalidate();}
     void show(int stage,VideoInfo data,String failure,long ms){
         step=stage;info=data;error=failure;elapsed=ms;
@@ -121,6 +157,7 @@ final class ProgressPanel extends BerryField {
         if(error.startsWith("CERT DATE"))return "请校准手机日期和时间，并检查证书有效期。";
         if(error.startsWith("CERT"))return "证书与测试版不匹配，已停止连接。请反馈错误。";
         if(error.startsWith("PERMISSION"))return "请检查 BiliBerry 的网络权限和设备策略。";
+        if(error.equals("Wi-Fi busy"))return "上一条连接仍在关闭，请稍后按 R 重试。";
         if(step==1)return "请检查 Wi-Fi 和互联网连接，再按 R 重试。";
         if(error.indexOf("[E0")>=0)return "本地 TLS 组件加载失败，按 L 查看日志。";
         if(step==2)return "握手未完成，按 L 查看出错步骤和详情。";
@@ -196,12 +233,20 @@ final class ProgressPanel extends BerryField {
         right(g,id,w-24,89,small,Pink.SECOND);
         if(info!=null){
             card(g,20,133,w-40,156,Pink.WHITE,Pink.LINE);
+            Bitmap cover=screen.picture();
+            if(cover!=null)g.drawBitmap(36,150,128,72,cover,0,0);
+            else{
+                g.setColor(Pink.FOCUS);g.fillRoundRect(36,150,128,72,12,12);
+                text(g,"▶",91,170,38,med,Pink.WINE);
+            }
+            int x=182,available=w-x-38;
             int cut=Math.min(54,info.title.length());
-            while(cut>0 && med.getAdvance(info.title.substring(0,cut))>w-80)cut--;
-            text(g,info.title.substring(0,cut),40,151,w-80,med,Pink.INK);
-            text(g,info.title.substring(cut),40,185,w-80,med,Pink.INK);
-            text(g,"UP  "+info.owner,40,237,w-222,small,Pink.SECOND);
-            right(g,(info.multipart?"P1   ":"")+info.duration(),w-40,236,key,Pink.WINE);
+            while(cut>0 && med.getAdvance(info.title.substring(0,cut))>available)cut--;
+            if(cut>0 && info.title.charAt(cut-1)>=0xd800 && info.title.charAt(cut-1)<=0xdbff)cut--;
+            text(g,info.title.substring(0,cut),x,151,available,med,Pink.INK);
+            text(g,info.title.substring(cut),x,185,available,med,Pink.INK);
+            text(g,"UP  "+info.owner,36,239,w-222,small,Pink.SECOND);
+            right(g,(info.multipart?"P1   ":"")+info.duration(),w-38,237,key,Pink.WINE);
             card(g,20,305,280,60,Pink.MAIN,Pink.MAIN);
             text(g,"▶   播放"+(info.multipart?"第一 P":"视频"),42,321,238,med,Pink.INK);
             card(g,312,305,138,60,Pink.WHITE,Pink.LINE);

@@ -31,7 +31,10 @@ final class LogBook {
         RecordStore db=null;
         try{
             db=RecordStore.openRecordStore(STORE,true);
-            if(db.getNumRecords()!=0)history=trim(new String(db.getRecord(1),"UTF-8"));
+            if(db.getNumRecords()!=0){
+                byte[] data=db.getRecord(1);
+                if(data!=null)history=trim(new String(data,"UTF-8"));
+            }
         }catch(Throwable e){storageError=e.getClass().getName();}
         finally{close(db);}
     }
@@ -72,6 +75,9 @@ final class LogBook {
             note("ERROR "+where+" "+type+" / "+message);
             save();
         }catch(Throwable ignored){}
+    }
+    static synchronized void clear(){
+        load();history="";dirty=true;save();
     }
     static synchronized String read(){
         load();

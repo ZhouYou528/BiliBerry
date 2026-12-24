@@ -142,6 +142,10 @@ final class Item {
         return v.length()-at==2?v.substring(0,at)+":0"+v.substring(at+1):v;
     }
     // Only small public archive thumbnails, always requested over pinned HTTPS.
+    static boolean validPicture(String path){
+        int at=path.indexOf('@');
+        return at>0 && path.equals(picture("https://"+ApiTLS.IMAGES+path.substring(0,at)));
+    }
     static String picture(String url){
         int offset=url.startsWith("https://")?8:url.startsWith("http://")?7:url.startsWith("//")?2:0;
         int slash=url.indexOf('/',offset);

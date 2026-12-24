@@ -21,8 +21,8 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
     private static final String VIDEO="b1c412753d841a927d6587c7c5e4e282b8868f814a4632ae665da4e45a09bbf7";
     private static final String BACKUP="9201f68a12943f88033d45dd5e977a651c18153aa0f74d69bbd88364bbbc554c";
     private final String host;
-    static final String IMAGES="i2.hdslb.com";
-    static final String IMAGE_ALT="i1.hdslb.com";
+    static final String IMAGES="i1.hdslb.com";
+    static final String IMAGE_ALT="i2.hdslb.com";
     private static boolean imageHost(String h){return IMAGES.equals(h)||IMAGE_ALT.equals(h);}
     private static final String COVER="e1adb1c66a8ff51936e0f5a084709d08a2c391ce4b16227c6a64a45bcda089ba";
     ApiTLS(){this(HOST);}
