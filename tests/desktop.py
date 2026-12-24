@@ -80,7 +80,7 @@ def compile_test(folder, javac, api, root, call):
 
 RMS='''public class RecordStore {
     public static boolean deny;
-    public static byte[] data,watchData;
+    public static byte[] data,watchData,viewData;
     public static String[] listRecordStores(){
         if(deny)throw new SecurityException();
         return watchData==null?new String[]{"other"}:new String[]{"other","BiliBerryWatch"};
@@ -89,16 +89,16 @@ RMS='''public class RecordStore {
         if(!"BiliBerryWatch".equals(id))throw new AssertionError();
         watchData=null;
     }
-    private boolean watch;
-    private byte[] current(){return watch?watchData:data;}
+    private boolean watch,layout;
+    private byte[] current(){return layout?viewData:watch?watchData:data;}
     public static RecordStore openRecordStore(String id,boolean create) {
         if(deny)throw new SecurityException("blocked");
-        RecordStore s=new RecordStore();s.watch="BiliBerryWatch".equals(id);return s;
+        RecordStore s=new RecordStore();s.watch="BiliBerryWatch".equals(id);s.layout="BiliBerryView".equals(id);return s;
     }
     public int getNumRecords(){return current()==null?0:1;}
     public byte[] getRecord(int id){if(id!=1)throw new AssertionError();return current();}
     public int addRecord(byte[] b,int start,int n){if(current()!=null)throw new AssertionError();setRecord(1,b,start,n);return 1;}
-    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();byte[] copy=java.util.Arrays.copyOfRange(b,start,start+n);if(watch)watchData=copy;else data=copy;}
+    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();byte[] copy=java.util.Arrays.copyOfRange(b,start,start+n);if(layout)viewData=copy;else if(watch)watchData=copy;else data=copy;}
     public void closeRecordStore(){}
 }'''
 

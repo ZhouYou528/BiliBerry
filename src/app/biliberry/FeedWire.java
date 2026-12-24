@@ -66,6 +66,7 @@ final class FeedWire {
             try{
                 byte[] bytes=current.get(path);
                 if(!validJpeg(bytes,large,face))throw new IOException("thumbnail");
+                current.imageReceived();
                 return bytes;
             }catch(IOException e){
                 String why=reason(e);
@@ -128,6 +129,10 @@ final class FeedSocket implements Runnable {
         deadline=System.currentTimeMillis()+(image?10000L:40000L);
     }
     void start(){new Thread(this).start();}
+    // Keep the stall timeout per image when the grid loads more than three covers.
+    synchronized void imageReceived(){
+        if(image && !done)deadline=System.currentTimeMillis()+10000L;
+    }
     synchronized void cancel(){done=true;notifyAll();}
     public void run(){
         synchronized(this){

@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A verified session belongs to this running application. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.9.1";
+    static final String VERSION = "0.9.2";
     Account account;
     net.rim.device.api.system.Bitmap avatar;
     long avatarRetry;

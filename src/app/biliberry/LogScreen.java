@@ -37,7 +37,7 @@ final class LogScreen extends MainScreen {
         if(c=='m'||c=='M'){
             Runtime vm=Runtime.getRuntime();
             panel.status("Java 可用 "+(vm.freeMemory()/1024)+" / "+(vm.totalMemory()/1024)+
-                " KiB     封面 "+app.covers.count()+"/6     日志 "+LogBook.read().length()+" 字符");
+                " KiB     封面 "+app.covers.count()+"/"+app.covers.capacity()+"     日志 "+LogBook.read().length()+" 字符");
             return true;
         }
         if(c=='e'||c=='E'){exportText();return true;}

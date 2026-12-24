@@ -31,6 +31,8 @@ final class Home extends MainScreen {
         if(c==10||c==13){panel.choose();return true;}
         if(k=='j'||k=='k'){panel.move(k=='j'?1:-1);return true;}
         if(panel.menuKey(k))return true;
+        if(!panel.child && k=='l'){panel.toggleLayout();return true;}
+        if((k=='b'||k=='n') && panel.horizontal(k=='b'?-1:1))return true;
         if(k=='q'){panel.keys();return true;}
         if(c==' '){panel.next(1);return true;}
         if(k=='p'){panel.next(-1);return true;}

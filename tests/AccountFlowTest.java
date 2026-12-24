@@ -109,8 +109,8 @@ final class BiliBerry {
     void network(boolean local){opened=local?"self":"net";}void network(boolean local,String bv,String picture,String cid,int at){opened=bv;seek=at;}
 }
 final class FeedTask {
-    final FeedTarget owner;final Catalog page;
-    FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;app.job=this;}
+    final FeedTarget owner;final Catalog page;final String[] paths;
+    FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;this.paths=paths;app.job=this;}
     void start(){}void cancel(){}
     void complete(String data)throws Exception{page.parse("{\"code\":0,\"data\":"+data+"}");owner.finish(this,page,false,null);}
 }

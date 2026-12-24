@@ -12,7 +12,7 @@ python3 tools/release.py --zip
 
 | 可选联网测试 | 验证内容 |
 | --- | --- |
-| `python3 tools/test.py --covers` | 列表小图和详情大图 |
+| `python3 tools/test.py --covers` | 9 张网格小图和详情大图 |
 | `python3 tools/test.py --catalog` | 热门、评论和中英文搜索分页 |
 | `python3 tools/test.py --social` | 匿名检查头像、视频统计、相关视频、楼中楼和两段弹幕 |
 | `python3 tools/test.py --account` | 生成二维码、查询未扫码状态、访客推荐、公开收藏、动态和观看历史的未登录响应 |

@@ -28,12 +28,25 @@ public final class CoverTest implements FeedTarget {
         for(int i=0;i<5000;i++)cache.put("row"+i,new Bitmap(),list,0);
         ok(cache.get("first")==first && cache.get("row0")==null && cache.get("row4999")!=null);
         Bitmap[] held=(Bitmap[])field(CoverCache.class,"images").get(cache);
-        ok(held.length==6 && cache.count()==6);
+        ok(held.length==9 && cache.count()==6 && cache.capacity()==6);
         cache.keep("first");
         int count=0;for(Bitmap b:held)if(b!=null)count++;
         ok(count==1 && cache.count()==1 && cache.get("first")==first);
         cache.clear();ok(cache.count()==0);
         for(Bitmap b:held)ok(b==null);
+        cache.window(9);
+        ok(cache.capacity()==9);
+        list.count=9;
+        for(int i=0;i<9;i++){
+            list.items[i]=new Item();list.items[i].picture="grid"+i;
+        }
+        for(int i=0;i<9;i++)cache.put("grid"+i,new Bitmap(),list,0);
+        for(int i=0;i<9;i++)ok(cache.get("grid"+i)!=null);
+        cache.put("late",new Bitmap(),list,0);
+        ok(cache.count()==9 && cache.get("late")==null);
+        cache.window(3);
+        ok(cache.capacity()==6 && cache.count()==6);
+        cache.clear();
     }
     void rapidScroll()throws Exception{
         BiliBerry app=new BiliBerry();

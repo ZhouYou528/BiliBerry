@@ -163,7 +163,7 @@ public final class KeyboardTest {
         p=(UpdatePanel)app.update.field;
         waitFor(p);ok(p.diagnostic && p.message.contains("打开") && Registry.calls==0);
         app.update.onClose();app.home.onClose();app.home.onClose();
-        ok(!app.home.keyChar('l',0,0) && !app.home.keyChar('t',0,0));
+        press(app.home,"ll");ok("self".equals(app.opened) && !app.home.keyChar('t',0,0));
         press(app.home,"U");u=app.update;p=(UpdatePanel)u.field;
         u.show(null,new OtaFiles(),null);p.files.invalid=true;
         u.keyChar('I',0,0);waitFor(p);ok(!p.queued && Registry.calls==0);
@@ -175,7 +175,7 @@ public final class KeyboardTest {
     }
     public static void main(String[] args)throws Exception{
         BiliBerry app=new BiliBerry();
-        list(app);entry(app);parts(app);social();ota(app);
+        list(app);entry(app);parts(app);social();ota(app);GridTest.run();
         System.out.println("PASS / "+checks+" keyboard and JAD handoff checks");
     }
 }

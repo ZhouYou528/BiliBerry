@@ -40,8 +40,9 @@ public final class LiveCoverTest implements FeedTarget {
         FeedWire wire=new FeedWire(true);
         try{
             wire.start();
-            if(hot.count<3)throw new AssertionError();
-            for(int i=0;i<3;i++)check(wire,hot.items[i].picture);
+            if(hot.count<9)throw new AssertionError();
+            for(int i=0;i<9;i++)check(wire,hot.items[i].picture);
+            System.out.println("PASS / nine grid thumbnails");
         }finally{wire.cancel();}
         VideoInfo detail;
         try(Socket s=new Socket()){

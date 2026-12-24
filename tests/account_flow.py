@@ -14,7 +14,7 @@ def run_flow(folder, home, jar, root, call):
             public void setColor(int c){} public void drawLine(int... a){}
             public void drawBitmap(int x,int y,int w,int h,net.rim.device.api.system.Bitmap b,int p,int q){}
         }''',
-        ui+'TouchEvent':'public class TouchEvent {public static final int CLICK=1; public int getEvent(){return 1;} public int getX(int i){return 0;} public int getY(int i){return 0;}}',
+        ui+'TouchEvent':'public class TouchEvent {public static final int CLICK=1; public int getEvent(){return 1;} private int x,y; public TouchEvent(){} public TouchEvent(int x,int y){this.x=x;this.y=y;} public int getX(int i){return x;} public int getY(int i){return y;}}',
         ui+'Font':'''public class Font {public static final int PLAIN=0,BOLD=1;
             public static Font getDefault(){return new Font();} public Font derive(int a,int b){return this;}
             public int getAdvance(String s){return s.length()*18;}}''',
@@ -50,7 +50,7 @@ def run_flow(folder, home, jar, root, call):
         files.append(path)
     app=root/'src/app/biliberry'
     call(home/'bin/javac','-encoding','UTF-8','-cp',jar,'-d',folder,*files,
-         app/'ProfilePanel.java',app/'WriteScreen.java',app/'NetScreen.java',app/'VideoEntry.java',app/'UpdateScreen.java',root/'tests/KeyboardTest.java',
+         app/'GridView.java',root/'tests/GridTest.java',app/'ProfilePanel.java',app/'WriteScreen.java',app/'NetScreen.java',app/'VideoEntry.java',app/'UpdateScreen.java',root/'tests/KeyboardTest.java',
          app/'Home.java',app/'FeedPanel.java',app/'LoginScreen.java',root/'tests/AccountTest.java',root/'tests/AccountFlowTest.java')
     call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.AccountFlowTest')
 

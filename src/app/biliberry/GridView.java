@@ -1,0 +1,66 @@
+package app.biliberry;
+
+import net.rim.device.api.ui.*;
+import net.rim.device.api.system.Bitmap;
+
+/** Share the 128x72 list JPEGs. Only the large layouts need temporary display copies. */
+final class GridView {
+    private static final int INK=0x24232B,ROSE=0xB82B5D;
+    private final BerryField view;
+    private final Font caption=Font.getDefault().derive(Font.PLAIN,17);
+    private final Font stamp=Font.getDefault().derive(Font.BOLD,14);
+    private Bitmap[] tiles;
+    private boolean low;
+    GridView(BerryField owner){view=owner;}
+    void clear(){tiles=null;low=false;}
+    private static int width(int style){return style==1?224:style==2?192:128;}
+    void prepare(int style,int cell,Bitmap small){
+        int w=width(style);
+        if(small==null || w==128 || low || cell<0 || cell>=FeedLayout.size(style))return;
+        try{
+            if(tiles==null)tiles=new Bitmap[FeedLayout.size(style)];
+            if(tiles[cell]!=null)return;
+            Bitmap result=new Bitmap(w,w*9/16);
+            small.scaleInto(result,Bitmap.FILTER_BILINEAR);
+            tiles[cell]=result;
+        }catch(OutOfMemoryError e){tiles=null;low=true;}
+        catch(RuntimeException e){tiles=null;low=true;}
+    }
+    void draw(Graphics g,int style,int cell,Item item,Bitmap small,boolean chosen,int number){
+        int x=FeedLayout.left(style,cell)+3,y=FeedLayout.y(style,cell)+2;
+        int w=624/FeedLayout.columns(style)-6,h=330/FeedLayout.rows(style)-4;
+        if(chosen){
+            view.card(g,x,y,w,h,Pink.FOCUS,Pink.MAIN);
+            g.setColor(Pink.MAIN);g.drawRoundRect(x+1,y+1,w-3,h-3,17,17);
+        }else view.card(g,x,y,w,h,Pink.WHITE,0xEEEAF0);
+        Bitmap image=tiles==null?null:tiles[cell];
+        int iw=image==null && small!=null?128:width(style),ih=iw*9/16;
+        if(image==null)image=small;
+        int left=x+(w-iw)/2,top=y+5+(width(style)*9/16-ih)/2;
+        if(image==null){
+            g.setColor(0xF7EDF2);g.fillRoundRect(left,top,iw,ih,10,10);
+            view.text(g,""+number,left+11,top+7,iw-22,view.key,0xBE8FA1);
+        }else g.drawBitmap(left,top,iw,ih,image,0,0);
+        if(item.time.length()>0){
+            int badge=Math.min(iw-6,stamp.getAdvance(item.time)+10);
+            int bx=left+iw-badge-3,by=top+ih-22;
+            g.setColor(0x342930);g.fillRoundRect(bx,by,badge,19,7,7);
+            view.text(g,item.time,bx+5,by+1,badge-8,stamp,Pink.WHITE);
+        }
+        int color=chosen?ROSE:INK,ty=y+width(style)*9/16+8;
+        String title=item.title;
+        if(style==2){
+            if(item.gridBreak==0)item.gridBreak=FeedPanel.fit(caption,title,0,w-16);
+            int end=item.gridBreak;
+            view.text(g,title.substring(0,end),x+8,ty,w-16,caption,color);
+            if(end<title.length())view.text(g,title.substring(end,Math.min(end+48,title.length())),x+8,ty+20,w-16,caption,color);
+            else view.text(g,item.owner,x+8,ty+20,w-16,stamp,Pink.SECOND);
+        }else view.text(g,title,x+9,ty,w-18,style==1?view.small:caption,color);
+    }
+    static void diagram(Graphics g,int style,int x,int y,int color){
+        int cols=FeedLayout.columns(style),rows=FeedLayout.rows(style);
+        int w=54/cols,h=42/rows;
+        g.setColor(color);
+        for(int n=0;n<cols*rows;n++)g.fillRoundRect(x+n%cols*w,y+n/cols*h,w-4,h-4,5,5);
+    }
+}

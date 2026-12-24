@@ -204,7 +204,7 @@ final class Catalog {
 
 final class Item {
     String aid="",rpid="",folder="",watchCid="",bv="",title="",owner="",stat="",time="",picture="";
-    int titleBreak,second;
+    int titleBreak,gridBreak,second;
     static String plain(String s){
         return s.replace('\n',' ').replace('\r',' ').replace('\t',' ').trim();
     }
