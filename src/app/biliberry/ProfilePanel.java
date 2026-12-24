@@ -40,7 +40,6 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         if(who==photo){photo=null;return;}
         if(who!=stats || owner!=app.account)return;
         stats=null;
-        if("API -101".equals(error)||"HTTP 401".equals(error)){screen.logout();return;}
         if("API -101".equals(error) || "HTTP 401".equals(error)){screen.logout();return;}
         if(error==null){
             data=page;
@@ -81,7 +80,8 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         return true;
     }
     protected void paint(Graphics g){
-        head(g,"个人主页");
+        int days=(int)Math.max(0L,(owner.created+Account.AGE-System.currentTimeMillis()+86399999L)/86400000L);
+        head(g,owner.remembered?"个人主页   ·   剩余 "+days+" 天":"个人主页   ·   仅本次");
         card(g,20,80,600,143,Pink.WHITE,Pink.LINE);
         avatar(this,g,owner,app.avatar,39,98);
         text(g,owner.name,94,89,338,med,Pink.INK);

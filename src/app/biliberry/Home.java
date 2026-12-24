@@ -19,8 +19,10 @@ final class Home extends MainScreen {
     Catalog catalog(){return panel.catalog();}
     void offer(String version){panel.offer(version);}
     void resetFeed(){panel.resetFeed();}
+    void loginStorageWarning(){panel.accountNotice("登录存储不可用，请检查权限");}
+    void loginReady(boolean success,boolean invalid){panel.loginReady(success,invalid);}
     void tab(int mode){panel.tab(mode);}
-    void results(String query){panel.request(Catalog.SEARCH,query,1);}
+    void results(String query){panel.suspend();panel.request(Catalog.SEARCH,query,1);}
     void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
     protected void onObscured(){super.onObscured();if(launched)pauseFeed();}
     protected void onExposed(){super.onExposed();if(launched)panel.resume();}
@@ -31,7 +33,6 @@ final class Home extends MainScreen {
         if(c==10||c==13){panel.choose();return true;}
         if(k=='j'||k=='k'){panel.move(k=='j'?1:-1);return true;}
         if(panel.menuKey(k))return true;
-        if(!panel.child && k=='l'){panel.toggleLayout();return true;}
         if((k=='b'||k=='n') && panel.horizontal(k=='b'?-1:1))return true;
         if(k=='q'){panel.keys();return true;}
         if(c==' '){panel.next(1);return true;}

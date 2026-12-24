@@ -19,14 +19,17 @@ final class Catalog {
     private final CloudHistory history;
     final String query;
     final Item[] items;
-    int count;
+    int count,base;
     boolean more;
     private String code="",pages="",total="";
     private int seen;
     private Item current;
     Catalog(int mode,String query,int page){
+        this(mode,query,page,mode==LATER?100:mode==DANMAKU?36:mode==SEARCH||mode==DYNAMIC||mode==RELATED?20:LIMIT);
+    }
+    Catalog(int mode,String query,int page,int size){
         history=mode==HISTORY?new CloudHistory():null;
-        this.mode=mode;this.query=query;this.page=page;items=new Item[mode==LATER?100:mode==DANMAKU?36:mode==SEARCH||mode==DYNAMIC||mode==RELATED?20:LIMIT];
+        this.mode=mode;this.query=query;this.page=page;items=new Item[size];
     }
     static String encode(String text)throws IOException{
         byte[] bytes=text.getBytes("UTF-8");
@@ -73,6 +76,7 @@ final class Catalog {
     void finish()throws IOException{
         VideoInfo.checkCode(code);
         if(mode==RECOMMEND)more=seen>0;
+        if(mode==LATER)more=false;
         if(history!=null){
             offset=history.cursor();
             more=seen>0 && page<100 && CloudHistory.valid(offset) && !offset.equals(query);

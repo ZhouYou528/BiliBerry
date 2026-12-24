@@ -10,10 +10,13 @@ import net.rim.device.api.ui.DrawStyle;
 import net.rim.device.api.ui.TouchEvent;
 import net.rim.device.api.system.Display;
 
-/** Wi-Fi only. A verified session belongs to this running application. */
+/** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.9.2";
+    static final String VERSION = "0.9.3";
     Account account;
+    private RestoreLogin restore;
+    private boolean resumeLogin,expiryScheduled;
+    boolean restoring(){return restore!=null;}
     net.rim.device.api.system.Bitmap avatar;
     long avatarRetry;
     private int savedRevision;
@@ -61,6 +64,7 @@ public final class BiliBerry extends UiApplication {
         boolean cleaned=CloudHistory.removeLegacy();
         home = new Home(this);
         pushScreen(home);
+        restoreLogin();
         home.start();
         if(!cleaned){LogBook.note("Legacy watch cleanup unavailable");home.setResult(0,"提示","旧版观看记录未能清理，下次启动会重试");}
         invokeLater(new Runnable(){
@@ -129,18 +133,63 @@ public final class BiliBerry extends UiApplication {
         }
     }
 
+    private void restoreLogin(){
+        resumeLogin=false;
+        SavedLogin saved;
+        try{saved=SavedLogin.load();}
+        catch(Throwable unavailable){LogBook.note("LOGIN local storage unavailable");return;}
+        if(saved==null)return;
+        restore=new RestoreLogin(this,saved);
+        try{new Thread(restore).start();}
+        catch(Throwable unavailable){cancelRestore();home.setResult(0,"提示","暂时无法恢复登录");}
+    }
+    private void cancelRestore(){
+        if(restore!=null){restore.cancel();restore=null;}
+        resumeLogin=false;
+    }
+    void restored(RestoreLogin source,Account verified,boolean invalid){
+        if(restore!=source || account!=null || background){
+            if(verified!=null)verified.clear();
+            return;
+        }
+        restore=null;
+        if(verified!=null && !verified.expired()){
+            account=verified;account.remembered=true;
+            scheduleExpiry();
+            LogBook.note("LOGIN restored");
+        }else{
+            if(invalid || verified!=null)SavedLogin.clear();
+            if(verified!=null)verified.clear();
+            LogBook.note(invalid?"LOGIN expired":"LOGIN restore unavailable");
+        }
+        home.loginReady(account!=null,invalid);
+    }
+    private void scheduleExpiry(){
+        if(account==null || expiryScheduled)return;
+        long left=account.created+Account.AGE-System.currentTimeMillis();
+        if(left<=0 || account.expired()){switchAccount(null);return;}
+        expiryScheduled=true;
+        invokeLater(new Runnable(){
+            public void run(){expiryScheduled=false;scheduleExpiry();}
+        },(int)Math.min(86400000L,left),false);
+    }
+    void loginStorageWarning(){home.loginStorageWarning();}
     void login(){
         if(active!=null || (account!=null && getActiveScreen()!=home))return;
+        if(restoring()){cancelRestore();home.loginReady(false,false);}
         LoginScreen screen=new LoginScreen(this);
         pushScreen(screen);screen.start();
     }
     void switchAccount(Account next){
+        cancelRestore();
+        boolean removed=next!=null || SavedLogin.clear();
         if(account!=null)account.clear();
         covers.clear();avatar=null;avatarRetry=0;account=next;
-        home.resetFeed();
+        home.resetFeed();scheduleExpiry();
+        if(!removed)loginStorageWarning();
     }
     void exitAccount(){
-        stopUpdate();
+        cancelRestore();stopUpdate();
         if(account!=null)account.clear();
         account=null;avatar=null;avatarRetry=0;covers.clear();
     }
@@ -148,6 +197,7 @@ public final class BiliBerry extends UiApplication {
         if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true,home.catalog()));
     }
     void results(String text){home.results(text);}
+    void resumeResults(){if(getActiveScreen()==home)home.start();}
     void comments(String aid){
         if(!VideoInfo.digits(aid))return;
         Home replies=new Home(this,aid);
@@ -207,6 +257,8 @@ public final class BiliBerry extends UiApplication {
     public void activate(){
         background=false;
         super.activate();
+        if(account!=null && account.expired())switchAccount(null);
+        if(resumeLogin && account==null)restoreLogin();
         if(getActiveScreen() instanceof LoginScreen)((LoginScreen)getActiveScreen()).resumeProfile();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).start();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).resumeCover();
@@ -214,6 +266,7 @@ public final class BiliBerry extends UiApplication {
 
     public void deactivate() {
         background=true;
+        if(restoring()){cancelRestore();resumeLogin=true;}
         if(updatePage!=null)updatePage.interruptCheck();
         stopUpdate();
         super.deactivate();

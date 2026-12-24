@@ -37,17 +37,36 @@ public final class KeyboardTest {
         comments.onClose();ok(!(Boolean)read(comments.field,"reading"));
     }
     static void entry(BiliBerry app)throws Exception{
-        VideoEntry s=new VideoEntry(app,true,null);
+        app.home.onObscured();VideoEntry s=app.entry=new VideoEntry(app,true,null);
         EditField input=(EditField)read(s,"input");
         ok(!s.keyChar('j',0,0) && !s.keyChar('K',0,0));
         input.setText("BlackBerry");s.keyChar('\r',0,0);ok(app.opened.equals("BlackBerry"));
-        s=new VideoEntry(app,true,null);input=(EditField)read(s,"input");
+        ok(app.getActiveScreen()==app.home && app.job.page.mode==Catalog.SEARCH);
+        FeedTask stale=app.job;
+        s.keyChar('\r',0,0);ok(app.job==stale);
+        app.home.onObscured();s=app.entry=new VideoEntry(app,true,null);input=(EditField)read(s,"input");
         input.setText("Bl");ok(s.onMenu(0));ok(!input.isFocus());
         s.onClose();ok(input.isFocus());
         input.setText("");s.keyChar('\r',0,0);ok(!input.isFocus());
         s.keyChar('J',0,0);ok((Integer)read(s.field,"selected")==1);
         s.keyChar('k',0,0);ok((Integer)read(s.field,"selected")==0);
         s.keyChar('\r',0,0);ok(app.opened.equals("BlackBerry"));
+        FeedTask result=app.job;
+        ok(app.entry==null && result!=stale && result.page.mode==Catalog.SEARCH);
+        stale.complete("{\"result\":[]}");ok(app.job==result);
+        StringBuilder page=new StringBuilder("{\"numPages\":3,\"result\":[");
+        for(int i=0;i<20;i++){
+            if(i>0)page.append(',');
+            page.append('{').append(AccountTest.video.replace(VideoInfo.ID,"BV12345678"+(10+i))).append('}');
+        }
+        result.complete(page+"]}");
+        FeedPanel panel=(FeedPanel)app.home.field;
+        panel.paint(new net.rim.device.api.ui.Graphics());
+        ok(app.getActiveScreen()==app.home && app.home.catalog().count==20 && app.home.catalog().mode==Catalog.SEARCH);
+        ok(LogBook.text.contains("SEARCH UI screen 1 / 20 items") && !LogBook.text.contains("BlackBerry"));
+        app.home.onObscured();s=app.entry=new VideoEntry(app,true,null);
+        s.submit("黑莓");ok(app.job.page.query.equals("黑莓"));
+        app.job.complete("{\"result\":[]}");ok(app.home.catalog().count==0 && app.home.catalog().mode==Catalog.SEARCH);
     }
     static void parts(BiliBerry app)throws Exception{
         NetScreen n=new NetScreen(app,VideoInfo.ID,"","");
@@ -84,10 +103,9 @@ public final class KeyboardTest {
         press(h,"Y");ok(app.job.page.mode==Catalog.HISTORY);
         String data="{\"list\":[{\"history\":{\"bvid\":\""+VideoInfo.ID+"\",\"business\":\"archive\",\"cid\":105},"
             +"\"title\":\"Demo\",\"progress\":22,\"duration\":160}],\"cursor\":{\"business\":\"archive\",\"max\":9,\"view_at\":23}}";
-        app.job.complete(data);press(h,"\r");ok(app.opened.equals(VideoInfo.ID) && app.seek==22);
-        ok(!h.keyChar('x',0,0));press(h," ");ok(app.job.page.query.equals("9/23/archive"));
-        app.job.complete("{\"list\":[]}");press(h,"p");ok(app.job.page.page==1);
-        app.job.complete(data);
+        app.job.complete(data);ok(app.job.page.query.equals("9/23/archive"));
+        app.job.complete("{\"list\":[]}");press(h,"\r");ok(app.opened.equals(VideoInfo.ID) && app.seek==22);
+        ok(!h.keyChar('x',0,0));press(h," p");ok(h.catalog().count==1 && !h.catalog().more);
         press(h,"i");
         ok(app.job.page.mode==Catalog.STATS);
         LoginScreen profile=app.screen;
@@ -163,7 +181,7 @@ public final class KeyboardTest {
         p=(UpdatePanel)app.update.field;
         waitFor(p);ok(p.diagnostic && p.message.contains("打开") && Registry.calls==0);
         app.update.onClose();app.home.onClose();app.home.onClose();
-        press(app.home,"ll");ok("self".equals(app.opened) && !app.home.keyChar('t',0,0));
+        ok(!app.home.keyChar('l',0,0));ok("self".equals(app.opened) && !app.home.keyChar('t',0,0));
         press(app.home,"U");u=app.update;p=(UpdatePanel)u.field;
         u.show(null,new OtaFiles(),null);p.files.invalid=true;
         u.keyChar('I',0,0);waitFor(p);ok(!p.queued && Registry.calls==0);

@@ -4,21 +4,35 @@ import java.io.*;
 import bbl21.bc.crypto.digests.MD5Digest;
 import bbl21.bc.util.encoders.Hex;
 
-/** One foreground application's session. Never put this object into RMS, logs or a list item. */
+/** Live credentials are valid only for the fixed period starting at QR confirmation. */
 final class Account {
     final String name,mid,face,level,member;
     String coins;
     private String session,csrf;
     private final String mix;
     private int fresh;
+    final long created;
+    boolean remembered;
     Account(AuthData nav,String value)throws IOException{this(nav,value,"");}
     Account(AuthData nav,String value,String token)throws IOException{
+        this(nav,value,token,System.currentTimeMillis());
+    }
+    Account(AuthData nav,String value,String token,long created)throws IOException{
+        this.created=created;
+        if(expired())throw new IOException("API -101");
         csrf=AuthData.validToken(token)?token:"";
         if(!nav.logged || !AuthData.id(nav.mid) || !AuthData.cookie(value))throw new IOException("LOGIN verify");
         mid=nav.mid;name=nav.name.length()==0?"我的账号":Item.plain(nav.name);
         face=Item.face(nav.face);level=nav.level;coins=nav.coins;
         member=nav.vip?"大会员":"";
         session=value;mix=AuthData.mix(nav.image,nav.sub);
+    }
+    static final long AGE=30L*86400000L;
+    static boolean valid(long then,long now){return then>0 && now>=then && now-then<AGE;}
+    boolean expired(){return !valid(created,System.currentTimeMillis());}
+    synchronized boolean remember(){
+        remembered=session!=null && !expired() && SavedLogin.save(created,mid,session,csrf);
+        return remembered;
     }
     synchronized void clear(){session=null;csrf="";}
     synchronized String token()throws IOException{
@@ -27,7 +41,7 @@ final class Account {
         return csrf;
     }
     synchronized String credential()throws IOException{
-        if(session==null)throw new IOException("API -101");
+        if(session==null || expired())throw new IOException("API -101");
         return session;
     }
     // Only fixed read-only routes can receive the session. Each feed is loaded on demand.

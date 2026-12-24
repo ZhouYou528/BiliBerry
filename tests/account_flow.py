@@ -18,12 +18,30 @@ def run_flow(folder, home, jar, root, call):
         ui+'Font':'''public class Font {public static final int PLAIN=0,BOLD=1;
             public static Font getDefault(){return new Font();} public Font derive(int a,int b){return this;}
             public int getAdvance(String s){return s.length()*18;}}''',
+        'javax.microedition.media.PlayerListener':'public interface PlayerListener {}',
+        ui+'DrawStyle':'public interface DrawStyle {}',
+        ui+'UiApplication':'''import net.rim.device.api.ui.container.MainScreen;
+        public class UiApplication {
+            final java.util.Stack<MainScreen> stack=new java.util.Stack<MainScreen>();
+            final java.util.concurrent.BlockingQueue<Runnable> queue=new java.util.concurrent.LinkedBlockingQueue<Runnable>();
+            public MainScreen getActiveScreen(){return stack.empty()?null:stack.peek();}
+            public void pushScreen(MainScreen s){if(!stack.empty())stack.peek().hide();stack.push(s);s.appear();}
+            public void popScreen(MainScreen s){
+                if(stack.pop()!=s)throw new AssertionError();
+                s.hide();if(!stack.empty())stack.peek().appear();
+            }
+            public void enterEventDispatcher(){} public void activate(){} public void deactivate(){}
+            public void invokeLater(Runnable r){queue.add(r);}
+            public int invokeLater(Runnable r,long wait,boolean repeat){return 1;}
+            public void process()throws Exception{queue.poll(5,java.util.concurrent.TimeUnit.SECONDS).run();}
+        }''',
         ui+'Manager':'public class Manager {public static final int NO_VERTICAL_SCROLL=1,NO_HORIZONTAL_SCROLL=2;}',
         ui+'component.Menu':'public class Menu {}',
         ui+'container.MainScreen':'''public class MainScreen {
             public MainScreen(int f){} public Object field;public void add(Object o){field=o;} public void delete(Object o){field=null;} public void close(){}
             public MainScreen getMainManager(){return this;}
             public void setBackground(Object o){} public void setStatus(Object o){}
+            public void appear(){onExposed();} public void hide(){onObscured();}
             public boolean onMenu(int instance){return false;}
             protected void onObscured(){} protected void onExposed(){} protected void onUndisplay(){}
             protected void makeMenu(net.rim.device.api.ui.component.Menu menu,int n){}
@@ -63,3 +81,9 @@ def run_flow(folder, home, jar, root, call):
         cp=os.pathsep.join(map(str,[folder,jar,Path(os.environ['ZXING_17_JAR']).resolve()]))
         call(home/'bin/javac','-encoding','UTF-8','-cp',cp,'-d',folder,root/'tests/QRTest.java')
         call(home/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.QRTest')
+
+    # Last JVM gets the actual application class instead of AccountFlowTest's stub.
+    cp=os.pathsep.join(map(str,[folder,jar]))
+    call(home/'bin/javac','-encoding','UTF-8','-cp',cp,'-d',folder,app/'BiliBerry.java',app/'Home.java',
+         app/'FeedPanel.java',app/'VideoEntry.java',app/'LoginScreen.java',root/'tests/BootTest.java')
+    call(home/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.BootTest')

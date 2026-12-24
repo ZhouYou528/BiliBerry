@@ -26,8 +26,8 @@ final class GridView {
         }catch(OutOfMemoryError e){tiles=null;low=true;}
         catch(RuntimeException e){tiles=null;low=true;}
     }
-    void draw(Graphics g,int style,int cell,Item item,Bitmap small,boolean chosen,int number){
-        int x=FeedLayout.left(style,cell)+3,y=FeedLayout.y(style,cell)+2;
+    void draw(Graphics g,int style,int cell,Item item,Bitmap small,boolean chosen,int number,int count){
+        int x=FeedLayout.left(style,cell)+3+FeedLayout.inset(style,cell/FeedLayout.columns(style),count),y=FeedLayout.y(style,cell)+2;
         int w=624/FeedLayout.columns(style)-6,h=330/FeedLayout.rows(style)-4;
         if(chosen){
             view.card(g,x,y,w,h,Pink.FOCUS,Pink.MAIN);

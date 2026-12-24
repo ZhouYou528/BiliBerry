@@ -2,6 +2,7 @@ package app.biliberry;
 
 import java.io.*;
 import java.util.concurrent.*;
+import javax.microedition.rms.RecordStore;
 import net.rim.device.api.ui.*;
 import net.rim.device.api.ui.container.MainScreen;
 
@@ -9,17 +10,56 @@ import net.rim.device.api.ui.container.MainScreen;
 public final class AccountFlowTest {
     static int checks;
     static void ok(boolean b){if(!b)throw new AssertionError("flow "+checks);checks++;}
+    static void persistence()throws Exception{
+        BiliBerry app=new BiliBerry();
+        long now=System.currentTimeMillis();
+        ok(!Account.valid(now,now-1) && Account.valid(now,now+Account.AGE-1) && !Account.valid(now,now+Account.AGE));
+        Account original=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key,now-86400000L);
+        ok(original.remember());
+        byte[] payload=RecordStore.loginData;
+        String raw=new String(payload,"ISO-8859-1");
+        ok(!raw.contains(AccountTest.session) && !raw.contains(AccountTest.key) && payload.length<1300);
+        app.account=original;app.exitAccount();
+        ok(RecordStore.loginData==payload && SavedLogin.load()!=null);
+        new RestoreLogin(app,SavedLogin.load()).run();
+        ok(app.account.created==original.created && app.account.mid.equals("701"));
+        ok(app.account.credential().equals(AccountTest.session) && app.account.token().equals(AccountTest.key));
+        ok(RecordStore.loginData==payload);
+        app.exitAccount();FeedSocket.navError="TIMEOUT";
+        new RestoreLogin(app,SavedLogin.load()).run();
+        ok(app.account==null && SavedLogin.load()!=null);
+        FeedSocket.navError="API -101";
+        new RestoreLogin(app,SavedLogin.load()).run();
+        ok(app.account==null && RecordStore.loginData==null && RecordStore.loginKey==null);
+        FeedSocket.navError=null;
+        ok(SavedLogin.save(now,"702",AccountTest.session,""));
+        new RestoreLogin(app,SavedLogin.load()).run();
+        ok(app.account==null && SavedLogin.load()==null);
+        ok(SavedLogin.save(now-Account.AGE,"701",AccountTest.session,""));
+        ok(SavedLogin.load()==null && RecordStore.loginData==null);
+        ok(SavedLogin.save(now+600000L,"701",AccountTest.session,""));
+        ok(SavedLogin.load()==null && RecordStore.loginKey==null);
+        ok(SavedLogin.save(now,"701",AccountTest.session,""));
+        RecordStore.loginData[15]^=1;
+        ok(SavedLogin.load()==null && RecordStore.loginData==null);
+        RecordStore.deny=true;
+        ok(SavedLogin.load()==null && !SavedLogin.save(now,"701",AccountTest.session,""));
+        RecordStore.deny=false;
+    }
     public static void main(String[] args)throws Exception{
+        persistence();
         BiliBerry app=new BiliBerry();Home home=app.home;home.start();
         ok(app.job.page.mode==Catalog.HOT);
         home.keyChar('i',0,0);
         LoginScreen abandoned=app.screen;
         ok(LoginCode.ready.await(3,TimeUnit.SECONDS));
+        ok(abandoned.keep && abandoned.keyChar('K',0,0) && !abandoned.keep);
         abandoned.onClose();
         ok(app.account==null && app.screen==null);
         home.keyChar('I',0,0);
         ok(app.verified.await(12,TimeUnit.SECONDS));
         Account account=app.account;
+        ok(account!=null && account.remembered && SavedLogin.load()!=null);
         ok(account!=null && account.mid.equals("701") && FeedSocket.polls==2);
         ok(app.job.page.mode==Catalog.RECOMMEND);
         FeedTask old=app.job;
@@ -29,15 +69,15 @@ public final class AccountFlowTest {
         home.keyChar(' ',0,0);
         ok(app.job.page.page==2);
         app.job.complete("{\"item\":[]}");
-        ok(home.catalog()!=batch);
-        home.keyChar('p',0,0);ok(home.catalog()==batch);
+        ok(home.catalog().count==1 && !home.catalog().more);
+        home.keyChar('p',0,0);ok(home.catalog().items[0]==batch.items[0]);
         home.keyChar('d',0,0);
         ok(app.job.page.mode==Catalog.DYNAMIC && app.job.page.query.equals(""));
         app.job.complete("{\"items\":["+AccountTest.dynamic+"],\"offset\":\"867\",\"has_more\":true}");
         home.keyChar(' ',0,0);
         ok(app.job.page.page==2 && app.job.page.query.equals("867"));
         app.job.complete("{\"items\":[],\"has_more\":false}");
-        home.keyChar('p',0,0);ok(app.job.page.page==1 && app.job.page.query.length()==0);
+        home.keyChar('p',0,0);ok(home.catalog().count==1 && !home.catalog().more);
         home.keyChar('h',0,0);ok(app.job.page.mode==Catalog.HOT);
         app.job.complete("{\"list\":[]}");
         home.keyChar('f',0,0);
@@ -50,6 +90,7 @@ public final class AccountFlowTest {
         home.keyChar('g',0,0);ok(app.job.page.mode==Catalog.RECOMMEND);
         home.keyChar('i',0,0);app.screen.keyChar('x',0,0);
         ok(app.account==null && app.job.page.mode==Catalog.HOT && home.catalog()==null);
+        ok(SavedLogin.load()==null && RecordStore.loginKey==null);
         old.owner.finish(old,old.page,false,null);ok(home.catalog()==null);
         try{account.credential();throw new AssertionError();}catch(IOException expected){checks++;}
         app.switchAccount(new Account(AccountTest.nav(),AccountTest.session));
@@ -91,17 +132,23 @@ final class BiliBerry {
     UpdateScreen update;
     int updateCalls;
     boolean quit;
-    MainScreen getActiveScreen(){return form!=null?form:update!=null?update:screen==null?home:screen;}
+    MainScreen getActiveScreen(){return entry!=null?entry:form!=null?form:update!=null?update:screen==null?home:screen;}
     void popScreen(UpdateScreen s){update=null;}
     void leaveForUpdate(UpdateScreen s){quit=true;}
     void closeUpdate(){}
     void startUpdate(Ota o){updateCalls++;}
     void network(boolean offline,String id){opened=id;}
-    void results(String q){opened=q;}
+    VideoEntry entry;
+    void results(String q){opened=q;home.results(q);}
+    void resumeResults(){if(getActiveScreen()==home)home.start();}
+    void popScreen(VideoEntry input){if(input!=entry)throw new AssertionError();entry=null;home.onExposed();}
+    boolean restoring(){return false;}
+    void loginStorageWarning(){throw new AssertionError();}
+    void restored(RestoreLogin r,Account a,boolean invalid){account=a;if(invalid)SavedLogin.clear();}
     void comments(String id){opened=id;}
     void stream(NetScreen n,VideoInfo v,int pos){seek=pos;opened=v.cid;}
     void popScreen(LoginScreen s){if(s==screen){screen=null;home.onExposed();if(account!=null)verified.countDown();}}
-    void switchAccount(Account next){exitAccount();account=next;home.resetFeed();}
+    void switchAccount(Account next){if(next==null)SavedLogin.clear();exitAccount();account=next;home.resetFeed();}
     void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
     boolean playerActive(){return false;}
     void inspectInstaller(){update=new UpdateScreen(this);update.inspect();}
@@ -122,6 +169,8 @@ final class FeedSocket {
     final String host;
     boolean timeout;
     ApiTLS peer;
+    static void randomBytes(byte[] b){new java.security.SecureRandom().nextBytes(b);}
+    static String navError;
     static int polls;
     static volatile int submits;
     void beginChange(Account owner,Change change)throws IOException{change.request(owner);submits++;}
@@ -130,6 +179,7 @@ final class FeedSocket {
     AuthData login(String path,String session)throws Exception{
         if(path.equals(AuthData.NAV)){
             if(!host.equals(ApiTLS.HOST)||!AccountTest.session.equals(session))throw new AssertionError();
+            if(navError!=null)throw new IOException(navError);
             return AccountTest.nav();
         }
         if(session!=null)throw new AssertionError();

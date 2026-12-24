@@ -124,6 +124,7 @@ final class FeedSocket implements Runnable {
         if(generator==null)generator=ApiTLS.entropy();
         return generator;
     }
+    static void randomBytes(byte[] bytes){source().nextBytes(bytes);}
     FeedSocket(String host,boolean image){
         this.host=host;this.image=image;
         deadline=System.currentTimeMillis()+(image?10000L:40000L);

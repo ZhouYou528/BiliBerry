@@ -27,7 +27,6 @@ final class FeedLayout {
         if(store!=null)try{store.closeRecordStore();}catch(Exception ignored){}
     }
     int style(){return grid?last:0;}
-    int toggle(){return grid?0:last;}
     boolean select(int n){
         if(n<0 || n>=LABEL.length)return false;
         grid=n!=0;
@@ -60,10 +59,17 @@ final class FeedLayout {
     // Half-open rectangles. Drawing and touch use the same 624 x 330 content area.
     static int left(int style,int cell){return 8+cell%columns(style)*(624/columns(style));}
     static int y(int style,int cell){return 111+cell/columns(style)*(330/rows(style));}
-    static int hit(int style,int x,int y){
+    static int inset(int style,int row,int count){
+        int cols=columns(style);
+        return Math.max(0,cols-Math.max(0,count-row*cols))*(312/cols);
+    }
+    static int hit(int style,int x,int y){return hit(style,x,y,size(style));}
+    static int hit(int style,int x,int y,int count){
         if(x<8 || x>=632 || y<111 || y>=441)return -1;
         int w=624/columns(style),h=330/rows(style);
-        if((x-8)%w<3 || (x-8)%w>=w-3 || (y-111)%h<2 || (y-111)%h>=h-2)return -1;
-        return (y-111)/h*columns(style)+(x-8)/w;
+        x-=inset(style,(y-111)/h,count);
+        if(x<8 || (x-8)%w<3 || (x-8)%w>=w-3 || (y-111)%h<2 || (y-111)%h>=h-2)return -1;
+        int cell=(y-111)/h*columns(style)+(x-8)/w;
+        return cell<count?cell:-1;
     }
 }

@@ -12,6 +12,7 @@ final class VideoEntry extends MainScreen {
     private final LabelField tip,keys;
     private final boolean search;
     private Suggestions suggestions;
+    private boolean submitted;
     VideoEntry(BiliBerry application,boolean find,Catalog page){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
         app=application;search=find;
@@ -54,14 +55,20 @@ final class VideoEntry extends MainScreen {
     }
     protected void makeMenu(Menu m,int instance){super.makeMenu(m,instance);Pink.menu(m);}
     void submit(final String text){
+        if(submitted || app.getActiveScreen()!=this)return;
         final String id=VideoInfo.normalize(text);
         if(search && id==null){
             if(text.length()==0)return;
+            submitted=true;
             SearchBook.remember(text);
-            close();app.invokeLater(new Runnable(){public void run(){app.results(text);}});return;
+            // Stage the query before exposing Home. A stale tab must never win the race.
+            app.results(text);
+            app.popScreen(this);
+            app.resumeResults();
+            return;
         }
         if(id==null){tip.setText("编号应为 BV 加 10 位英文字母或数字");return;}
-        close();app.invokeLater(new Runnable(){public void run(){app.network(false,id);}});
+        submitted=true;app.popScreen(this);app.invokeLater(new Runnable(){public void run(){app.network(false,id);}});
     }
     protected boolean keyChar(char c,int flags,int time){
         if(search && suggestions.isFocus()){

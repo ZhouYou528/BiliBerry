@@ -93,7 +93,7 @@ final class WriteScreen extends MainScreen implements Runnable {
             wire.beginChange(account,change);
         }catch(Throwable e){
             String code=e.getMessage();
-            if("API -101".equals(code))result="登录失效，请重新扫码";
+            if("API -101".equals(code) || "HTTP 401".equals(code))result="登录失效，请重新扫码";
             else if("LOGIN token".equals(code)||"API -111".equals(code))result="缺少有效授权，请重新扫码";
             else if("API -104".equals(code))result="硬币余额不足";
             else if("API 34005".equals(code))result="已达投币上限";
@@ -106,6 +106,7 @@ final class WriteScreen extends MainScreen implements Runnable {
     private void done(String message){
         if(closed)return;
         busy=false;finished=true;
+        if(message.equals("登录失效，请重新扫码") && app.account==account)app.switchAccount(null);
         if(message.startsWith("已提交") && app.account==account){
             if(change.kind==Change.COIN)account.coins="";
             app.saved();

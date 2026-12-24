@@ -4,6 +4,19 @@ import java.net.*;
 import bbl21.bc.crypto.tls.BBClient;
 public final class LiveCatalogTest {
     private static void ok(boolean b){if(!b)throw new AssertionError();}
+    static void cross(Catalog a,Catalog b){
+        Catalog joined=FeedPages.join(a,b);
+        ok(a.more && joined.count>a.count);
+        for(int n=0;n<4;n++){
+            int size=FeedLayout.size(n),start=FeedPages.start(a.count,size);
+            ok(joined.count>=start+size && FeedPages.top(joined,start,size)==start);
+            for(int i=start;i<start+size;i++){
+                if(i<a.count)ok(joined.items[i]==a.items[i]);
+                for(int j=start;j<i;j++)ok(!joined.items[j].bv.equals(joined.items[i].bv));
+            }
+        }
+        System.out.println("PASS / joined "+joined.count+" videos across API batches, 4 layouts");
+    }
     static Catalog load(int type,String arg,int page)throws Exception{
         FeedWire w=new FeedWire(false);
         try{
@@ -14,7 +27,7 @@ public final class LiveCatalogTest {
     }
     public static void main(String[] args)throws Exception{
         Catalog hot=load(0,"",1),second=load(0,"",2);
-        ok(hot.count==10 && second.count>0);
+        ok(hot.count==10 && second.count>0);cross(hot,second);
         ok(!hot.items[0].bv.equals(second.items[0].bv));
         FeedWire w=new FeedWire(true);w.start();
         try{
@@ -39,7 +52,7 @@ public final class LiveCatalogTest {
         Catalog zh=load(1,"黑莓",1);
         ok(zh.count>0 && zh.more);
         Catalog next=load(1,"黑莓",2);
-        ok(next.count>0 && !next.items[0].bv.equals(zh.items[0].bv));
+        ok(next.count>0 && !next.items[0].bv.equals(zh.items[0].bv));cross(zh,next);
         ok(load(1,"BlackBerry",1).count>0);
         System.out.println("PASS / Chinese, English and page 2");
     }
