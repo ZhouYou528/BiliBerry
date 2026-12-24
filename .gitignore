@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+/build/
+/toolchain/
+*.log
+*.debug
+*.csl
+*.csi
+*.csk
+*.db
+*.p12
+*.pem
+*.key
+.env
+.env.*

@@ -1,0 +1,201 @@
+package app.biliberry;
+
+import java.io.IOException;
+import java.io.InputStream;
+import javax.microedition.media.Control;
+import javax.microedition.media.protocol.ContentDescriptor;
+import javax.microedition.media.protocol.SourceStream;
+import javax.microedition.media.protocol.DataSource;
+
+/** Producer owns all reads. Cancellation must wake a blocked network call. */
+abstract class MediaPipe {
+    abstract InputStream open(int offset)throws IOException;
+    abstract boolean ranges();
+    abstract void release();
+    abstract void cancel();
+    void reading(boolean active)throws IOException{}
+    void progress(int filled,int target){}
+}
+
+final class RemoteSource extends DataSource {
+    final MediaBuffer stream;
+    RemoteSource(MediaPipe pipe,int size){
+        super("memory://biliberry/online.mp4");
+        stream=MediaBuffer.online(pipe,size);
+    }
+    public String getContentType(){return Fixture.MIME;}
+    public void connect()throws IOException{stream.prime();}
+    public void disconnect(){stream.shutdown();}
+    public void start(){}
+    public void stop(){}
+    public SourceStream[] getStreams(){return new SourceStream[]{stream};}
+    public Control[] getControls(){return new Control[0];}
+    public Control getControl(String type){return null;}
+}
+
+/** A bounded sliding window. Never hold the monitor while performing network I/O.
+ * A seek outside the window invalidates in-flight bytes before a new range opens. */
+final class MediaBuffer implements SourceStream,Runnable {
+    private final MediaPipe pipe;
+    private final int size,target,history;
+    private final byte[] buffer;
+    private int first,position,end,generation;
+    private int seeks,requests,reads,jumps,forward;
+    private long fetched,blocked;
+    private boolean started,ready,closed,ranged;
+    private String failure;
+    static MediaBuffer online(MediaPipe pipe,int size){
+        // Retain 384 KiB of history for the MP4 index and 448 KiB of read-ahead.
+        return new MediaBuffer(pipe,size,Math.min(832*1024,Math.max(64,size)));
+    }
+    MediaBuffer(MediaPipe pipe,int length,int capacity){
+        if(length<12 || capacity<64)throw new IllegalArgumentException("size");
+        this.pipe=pipe;size=length;
+        buffer=new byte[capacity];
+        history=capacity>=512*1024 ? capacity-448*1024 : capacity/8;
+        target=Math.min(size,Math.min(32*1024,capacity/2));
+    }
+    private void check()throws IOException{
+        if(failure!=null)throw new IOException(failure);
+        if(closed)throw new IOException("stopped");
+    }
+    private void await()throws IOException{
+        try{wait();}catch(InterruptedException e){throw new IOException("interrupted");}
+    }
+    synchronized void prime()throws IOException{
+        check();
+        if(!started){started=true;new Thread(this).start();}
+        while(!ready){check();await();}
+        check();
+    }
+    void shutdown(){
+        synchronized(this){if(closed)return;closed=true;notifyAll();}
+        pipe.cancel();
+    }
+    public void run(){
+        try{pump();}
+        catch(Throwable t){
+            synchronized(this){
+                if(closed)return;
+                failure=t instanceof IOException?t.getMessage():t.getClass().getName();
+                if(failure==null)failure="CDN READ";
+                notifyAll();
+            }
+            LogBook.failure("MEDIA read",t);
+        }finally{pipe.release();}
+    }
+    private void pump()throws IOException{
+        byte[] part=new byte[16384];
+        InputStream in=null;
+        int current=-1,retries=0,lastReport=-1;
+        for(;;){
+            int offset,limit,epoch;
+            synchronized(this){
+                while(!closed && (position==size || end==size || needsRange(position)
+                        || end-position>=buffer.length-history))await();
+                if(closed)return;
+                offset=end;epoch=generation;
+                limit=Math.min(size-end,Math.min(part.length,buffer.length-history-(end-position)));
+            }
+            if(current!=epoch || in==null){
+                pipe.release();
+                in=pipe.open(offset);
+                synchronized(this){
+                    if(closed)return;
+                    current=epoch;requests++;
+                    if(current!=generation)continue;
+                    ranged=pipe.ranges();
+                }
+            }
+            int n;
+            pipe.reading(true);
+            try{
+                n=in.read(part,0,limit);
+                if(n<=0)throw new IOException("CDN SHORT");
+            }catch(IOException e){
+                if(!ranged || ++retries>2)throw e;
+                in=null;
+                LogBook.note("MEDIA resume at "+offset);
+                continue;
+            }finally{pipe.reading(false);}
+            boolean release,report=false;
+            int filled;
+            synchronized(this){
+                // The decoder may have rewound into history while the socket
+                // was blocked. Never overwrite the byte it will read next.
+                while(!closed && epoch==generation && end+n-position>buffer.length)await();
+                if(closed)return;
+                if(epoch!=generation)continue;
+                int index=end%buffer.length,chunk=Math.min(n,buffer.length-index);
+                System.arraycopy(part,0,buffer,index,chunk);
+                if(chunk<n)System.arraycopy(part,chunk,buffer,0,n-chunk);
+                fetched+=n;end+=n;
+                first=Math.max(first,end-buffer.length);
+                filled=Math.min(end,target);
+                if(!ready){
+                    if(end>=12 && (buffer[4]!='f'||buffer[5]!='t'||buffer[6]!='y'||buffer[7]!='p'))
+                        throw new IOException("MP4 HEADER");
+                    if(filled/8192!=lastReport || filled==target){lastReport=filled/8192;report=true;}
+                    ready=filled==target;
+                }
+                release=end==size;
+                notifyAll();
+            }
+            if(report)pipe.progress(filled,target);
+            if(release){pipe.release();in=null;}
+        }
+    }
+    // While parsing an MP4, a player may skip to the end of a box and then
+    // rewind. Continue this GET for small gaps, and defer larger GETs until
+    // an actual read so a seek/tell probe never discards a working stream.
+    private boolean needsRange(int at){return at<first || (size>buffer.length && at-end>history);}
+    public synchronized int read(byte[] out,int off,int len)throws IOException{
+        if(out==null)throw new NullPointerException();
+        if(off<0||len<0||off>out.length-len)throw new IndexOutOfBoundsException();
+        if(len==0)return 0;
+        long since=0;
+        for(;;){
+            check();
+            if(!ready)throw new IOException("not connected");
+            if(position==size)return -1;
+            if(needsRange(position)){
+                if(!ranged)throw new IOException("RANGE");
+                generation++;first=end=position;jumps++;notifyAll();
+            }
+            if(position<end)break;
+            if(since==0)since=System.currentTimeMillis();
+            await();
+        }
+        if(since!=0)blocked+=Math.max(0L,System.currentTimeMillis()-since);
+        int index=position%buffer.length;
+        int n=Math.min(len,Math.min(end-position,buffer.length-index));
+        System.arraycopy(buffer,index,out,off,n);
+        position+=n;reads++;notifyAll();
+        return n;
+    }
+    public synchronized long seek(long where)throws IOException{
+        check();
+        if(!ready)throw new IOException("not connected");
+        int pos=(int)Math.min((long)size,Math.max(0L,where));
+        // A decoder can probe EOF and rewind without consuming a byte.
+        // Keep the initial index in memory during that probe.
+        if(pos!=size && !ranged && (pos<first || pos>end))throw new IOException("RANGE");
+        if(pos!=size && pos>end && !needsRange(pos))forward++;
+        position=pos;seeks++;notifyAll();
+        return pos;
+    }
+    public synchronized long tell(){return position;}
+    public long getContentLength(){return size;}
+    public synchronized int getSeekType(){return ranged?RANDOM_ACCESSIBLE:NOT_SEEKABLE;}
+    public int getTransferSize(){return 8192;}
+    public ContentDescriptor getContentDescriptor(){return new ContentDescriptor(Fixture.MIME);}
+    public Control[] getControls(){return new Control[0];}
+    public Control getControl(String name){return null;}
+    synchronized String error(){return failure;}
+    synchronized String delays(){
+        return "read wait "+blocked+"ms GET "+requests+" near "+forward+" far "+jumps;
+    }
+    synchronized String summary(){
+        return fetched+"/"+size+" B / "+requests+" GET / "+reads+" reads / "+seeks+" seeks";
+    }
+}

@@ -1,0 +1,126 @@
+package app.biliberry;
+
+import net.rim.device.api.ui.UiApplication;
+import net.rim.device.api.ui.container.MainScreen;
+import net.rim.device.api.ui.Field;
+import net.rim.device.api.ui.Font;
+import net.rim.device.api.ui.Graphics;
+import net.rim.device.api.ui.Manager;
+import net.rim.device.api.ui.DrawStyle;
+import net.rim.device.api.ui.TouchEvent;
+import net.rim.device.api.system.Display;
+
+/** The home feed uses Wi-Fi only. No account or device ID. */
+public final class BiliBerry extends UiApplication {
+    static final String VERSION = "0.4.0";
+    private Home home;
+    private Playback active;
+    private NetScreen origin;
+
+    public static void main(String[] args) {
+        try { new BiliBerry().enterEventDispatcher(); }
+        catch (RuntimeException e) { LogBook.failure("APP",e);throw e; }
+        catch (Error e) { LogBook.failure("APP",e);throw e; }
+        finally { LogBook.save(); }
+    }
+
+    private BiliBerry() {
+        LogBook.note("START BiliBerry "+VERSION);
+        home = new Home(this);
+        pushScreen(home);
+        home.start();
+    }
+
+    void play(int mode, boolean nativeWindow) {
+        if (active != null || getActiveScreen() != home) return;
+        try {
+            active = new Playback(this, mode, nativeWindow);
+            home.setResult(mode, "BUSY", "Loading MP4...");
+            pushScreen(active);
+            active.begin();
+        } catch (Throwable e) {
+            LogBook.failure("PLAYER UI",e);
+            if (active != null && getActiveScreen() == active) popScreen(active);
+            active = null;
+            home.setResult(mode, "UI ERR", Codes.reason(e));
+        }
+    }
+
+    void search(){
+        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true));
+    }
+    void results(String text){home.results(text);}
+    void comments(String aid){
+        if(!VideoInfo.digits(aid))return;
+        Home replies=new Home(this,aid);
+        pushScreen(replies);replies.start();
+    }
+    void enterVideo(){
+        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,false));
+    }
+    void stream(NetScreen from,VideoInfo video){
+        if(active!=null || getActiveScreen()!=from)return;
+        try{
+            active=new Playback(this,2,false,video);
+            origin=from;
+            pushScreen(active);
+            active.begin();
+        }catch(Throwable e){
+            LogBook.failure("MEDIA UI",e);
+            if(active!=null)dismiss(active);
+            active=null;origin=null;from.played("播放器启动失败，请按 L 查看日志");
+        }
+    }
+    void network(boolean offline){network(offline,VideoInfo.ID);}
+    void network(boolean offline,String id) {
+        if (active!=null || getActiveScreen()!=home) return;
+        NetScreen view=null;
+        try{
+            view=new NetScreen(this,id);
+            pushScreen(view);
+            view.retry(offline);
+        }catch(Throwable e){
+            LogBook.failure("NETWORK UI",e);
+            if(view!=null && getActiveScreen()==view)view.onClose();
+            logs();
+        }
+    }
+    void logs(){
+        try{LogBook.save();pushScreen(new LogScreen(this));}
+        catch(Throwable e){LogBook.failure("LOG UI",e);home.setResult(0,"LOG ERR",Codes.reason(e));}
+    }
+    void dismiss(Playback screen) {
+        if (screen == active && getActiveScreen() == screen) popScreen(screen);
+    }
+
+    void finished(Playback screen, String state, String detail) {
+        if (screen != active) return;
+        dismiss(screen);
+        active = null;
+        NetScreen from=origin;origin=null;
+        if(from!=null)from.played(detail);
+        else home.setResult(screen.mode, state, detail);
+    }
+
+    public void activate(){
+        super.activate();
+        if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).start();
+    }
+
+    public void deactivate() {
+        super.deactivate();
+        if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();
+        Playback current = active;
+        if (current != null) current.cancel();
+    }
+}
+
+final class Codes {
+    static String reason(Throwable e) {
+        String s = e.getClass().getName();
+        s = s.substring(s.lastIndexOf('.') + 1);
+        String msg = e.getMessage();
+        if (msg != null && msg.length() > 0) s += " / " + msg;
+        return s;
+    }
+}

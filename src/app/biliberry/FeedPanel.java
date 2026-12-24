@@ -1,0 +1,345 @@
+package app.biliberry;
+import net.rim.device.api.ui.*;
+import net.rim.device.api.system.Bitmap;
+
+final class FeedPanel extends BerryField {
+    private final BiliBerry app;
+    private final Home screen;
+    private final String aid;
+    final boolean comments;
+    private final String[] options={"输入 BV 号","示例视频","本地播放 A","本地播放 B","原生窗口","离线自检","运行日志","退出应用"};
+    private final String[] shortcuts={"V","W","A","B","N","T","L",""};
+    private final String[] names={"热门","搜索","本机收藏"};
+    private final Font body=Font.getDefault().derive(Font.PLAIN,21);
+    private final Font meta=Font.getDefault().derive(Font.PLAIN,17);
+    private final Font badge=Font.getDefault().derive(Font.BOLD,15);
+    private final Font brand=Font.getDefault().derive(Font.BOLD,28);
+    private final Bitmap[] images=new Bitmap[6];
+    private final String[] keys=new String[6];
+    private int write;
+    private Catalog current,hot,pending,failed;
+    private int selected,top,hotFocus,hotTop,option;
+    private FeedTask job;
+    private boolean shown,menuOpen,reading;
+    private String notice="";
+    private String[] lines;
+    private int lineCount,lineTop;
+    FeedPanel(BiliBerry a,Home h,String id){app=a;screen=h;aid=id;comments=id!=null;}
+    void resume(){
+        if(shown)return;shown=true;
+        if(pending!=null)request(pending.mode,pending.query,pending.page);
+        else if(current==null && failed==null)request(comments?3:0,comments?aid:"",1);
+        else if(current!=null && current.mode==Catalog.SAVED)shelf(current.page,selected);
+        else covers();
+    }
+    void suspend(){shown=false;cancel();}
+    private void cancel(){if(job!=null){job.cancel();job=null;}}
+    void message(String s){notice=s;invalidate();}
+    private void shelf(int p,int focus){
+        Catalog c=new Catalog(Catalog.SAVED,"",p);Shelf.page(c);
+        if(p>1 && c.count==0){shelf(p-1,9);return;}
+        current=c;selected=Math.max(0,Math.min(c.count-1,focus));
+        top=Math.max(0,selected-2);invalidate();
+    }
+    private void remember(){
+        if(current!=null && current.mode==Catalog.HOT){
+            hot=current;hotFocus=selected;hotTop=top;
+        }
+    }
+    void request(int mode,String query,int number){
+        if(number<1 || number>999)return;
+        remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=false;
+        if(mode==Catalog.SAVED){shelf(number,0);return;}
+        pending=new Catalog(mode,query,number);invalidate();
+        if(!shown)return;
+        job=new FeedTask(app,this,pending,null);
+        try{job.start();}catch(Throwable e){finish(job,pending,false,"memory");}
+    }
+    void finish(FeedTask who,Catalog c,boolean cover,String error){
+        if(who!=job || !shown)return;
+        job=null;
+        if(cover)return;
+        pending=null;
+        if(error!=null){
+            failed=c;
+            message(error.startsWith("API ")?error+"   服务暂不可用，按 R 重试":
+                error.startsWith("CERT")?"请检查时间及证书，按 L 查看日志":"加载失败，检查 Wi-Fi 后按 R 重试");
+            return;
+        }
+        if(c.count==0 && c.page>1 && current!=null){current.more=false;message("已到最后一页");return;}
+        current=c;selected=top=0;notice="";remember();invalidate();covers();
+    }
+    private Bitmap cached(String path){
+        for(int i=0;i<keys.length;i++)if(path.equals(keys[i]))return images[i];
+        return null;
+    }
+    void cover(FeedTask who,String path,Bitmap image){
+        if(who!=job || !shown || cached(path)!=null)return;
+        // Never evict another currently visible row.
+        for(int n=0;n<keys.length;n++){
+            boolean visible=false;
+            for(int i=top;i<Math.min(top+3,current.count);i++)
+                if(current.items[i].picture.equals(keys[write]))visible=true;
+            int slot=write;write=(write+1)%keys.length;
+            if(!visible){keys[slot]=path;images[slot]=image;invalidate();break;}
+        }
+    }
+    private void covers(){
+        if(comments || !shown || current==null || pending!=null || menuOpen)return;
+        cancel();
+        String[] paths=new String[3];int count=0;
+        for(int i=top;i<Math.min(top+3,current.count);i++){
+            String path=current.items[i].picture;
+            if(path.length()>0 && cached(path)==null)paths[count++]=path;
+        }
+        if(count>0){
+            job=new FeedTask(app,this,current,paths);
+            try{job.start();}catch(Throwable e){job=null;}
+        }
+    }
+    void retry(){
+        if(reading)return;
+        Catalog c=failed!=null?failed:current;
+        if(c!=null)request(c.mode,c.query,c.page);
+    }
+    void tab(int which){
+        if(comments)return;
+        menuOpen=false;
+        if(which==1){app.search();return;}
+        if(which==0 && hot!=null){
+            cancel();pending=null;failed=null;notice="";
+            current=hot;selected=hotFocus;top=hotTop;invalidate();covers();
+        }else request(which,"",1);
+    }
+    boolean back(){
+        if(menuOpen){menu();return true;}
+        if(reading){reading=false;lines=null;invalidate();return true;}
+        if((pending!=null || failed!=null) && current!=null){
+            cancel();pending=null;failed=null;notice="";invalidate();covers();return true;
+        }
+        if(!comments && mode()!=Catalog.HOT){tab(0);return true;}
+        return false;
+    }
+    private int mode(){return pending!=null?pending.mode:failed!=null?failed.mode:current!=null?current.mode:comments?3:0;}
+    void menu(){
+        if(comments)return;
+        menuOpen=!menuOpen;option=0;invalidate();
+        if(!menuOpen && job==null)covers();
+    }
+    void tool(int n){
+        menuOpen=false;invalidate();
+        if(n==0)app.enterVideo();
+        if(n==1)app.network(false);
+        if(n==2 || n==3)app.play(n-2,false);
+        if(n==4)app.play(1,true);
+        if(n==5)app.network(true);
+        if(n==6)app.logs();
+        if(n==7)screen.leave();
+    }
+    void choose(){
+        if(menuOpen){tool(option);return;}
+        if(reading){back();return;}
+        if(failed!=null){retry();return;}
+        if(pending!=null || current==null || current.count==0)return;
+        if(comments){expand();return;}
+        remember();app.network(false,current.items[selected].bv);
+    }
+    void next(int d){
+        if(reading){moveText(9*d);return;}
+        if(pending!=null || current==null || menuOpen)return;
+        if(d>0 && !current.more || d<0 && current.page<=1){
+            message(d>0?"已到最后一页":"已在第一页");return;
+        }
+        request(current.mode,current.query,current.page+d);
+    }
+    protected boolean navigationMovement(int dx,int dy,int status,int time){
+        if(dx==0 && dy==0)return false;
+        int step=(dy==0?dx:dy)>0?1:-1;
+        if(menuOpen){option=Math.max(0,Math.min(options.length-1,option+step));invalidate();return true;}
+        if(reading){moveText(step);return true;}
+        if(dy==0 && Math.abs(dx)>0){next(step);return true;}
+        if(pending!=null || current==null || current.count==0)return true;
+        int index=selected+step;
+        if(index<0 || index>=current.count)return true;
+        selected=index;notice="";failed=null;
+        int old=top;
+        if(selected<top)top=selected;
+        if(selected>=top+3)top=selected-2;
+        if(top!=old)covers();
+        invalidate();return true;
+    }
+    protected boolean navigationClick(int status,int time){choose();return true;}
+    protected boolean touchEvent(TouchEvent event){
+        if(event.getEvent()!=TouchEvent.CLICK)return super.touchEvent(event);
+        int x=event.getX(1),y=event.getY(1);
+        if(menuOpen){if(y>=74 && y<426)tool((y-74)/44);else menu();}
+        else if(reading){if(y<95)back();else moveText(y<260?-8:8);}
+        else if(y<61){
+            if(comments)screen.onClose();
+            else if(x>566)menu();else if(x>196)app.search();else tab(0);
+        }else if(y<111){
+            if(x>=498)next(x<568?-1:1);
+            else if(!comments)tab(x<94?0:x<185?1:2);
+        }else if(y>=441){if(failed!=null)retry();else next(x<320?-1:1);}
+        else if(failed!=null)retry();
+        else if(pending==null && current!=null){
+            int index=top+(y-111)/110;
+            if(index<current.count){selected=index;invalidate();choose();}
+        }
+        return true;
+    }
+    private int fit(Font font,String text,int start,int width){
+        int lo=start,hi=Math.min(start+100,text.length());
+        while(lo<hi){
+            int mid=(lo+hi+1)/2;
+            if(font.getAdvance(text.substring(start,mid))<=width)lo=mid;
+            else hi=mid-1;
+        }
+        if(lo>start && lo<text.length() && highSurrogate(text.charAt(lo-1)))lo--;
+        return Math.max(start+1,lo);
+    }
+    private boolean highSurrogate(char c){return c>=0xd800 && c<=0xdbff;}
+    private void expand(){
+        String s=current.items[selected].title;
+        lines=new String[80];lineCount=lineTop=0;
+        for(int pos=0;pos<s.length() && lineCount<lines.length;){
+            int end=fit(body,s,pos,getWidth()-62);
+            lines[lineCount++]=s.substring(pos,end);pos=end;
+        }
+        reading=true;invalidate();
+    }
+    private void moveText(int d){
+        lineTop=Math.max(0,Math.min(lineCount-10,lineTop+d));invalidate();
+    }
+    private static final int INK=0x24232C,MUTED=0x696774,FAINT=0xF5F5F8,
+        DIVIDER=0xECECF0,ROSE=0xDD3769,WASH=0xFFF1F5;
+    private void pill(Graphics g,int x,int y,int w,int h,int color){
+        int r=Math.min(w,h);
+        g.setColor(color);g.fillRoundRect(x,y,w,h,r,r);
+    }
+    private void header(Graphics g){
+        int w=getWidth();
+        rect(g,0,0,w,getHeight(),Pink.WHITE);
+        if(comments){
+            rect(g,0,0,w,62,Pink.MAIN);
+            text(g,"‹  视频评论",20,13,340,brand,Pink.INK);
+            right(g,"热门评论",w-24,19,small,Pink.INK);
+            return;
+        }
+        g.setColor(Pink.MAIN);
+        g.fillRoundRect(20,19,43,31,12,12);
+        for(int j=0;j<4;j++){g.drawLine(27+j,12,34+j,20);g.drawLine(52+j,12,45+j,20);}
+        g.setColor(Pink.WHITE);g.fillRoundRect(25,24,33,21,7,7);
+        rect(g,32,30,4,9,Pink.MAIN);rect(g,47,30,4,9,Pink.MAIN);
+        text(g,"BiliBerry",73,13,147,brand,ROSE);
+        pill(g,223,11,w-296,42,FAINT);
+        g.setColor(MUTED);
+        g.drawRoundRect(239,22,16,16,16,16);g.drawRoundRect(240,23,14,14,14,14);
+        g.drawLine(253,36,260,43);g.drawLine(253,35,260,42);
+        Catalog c=pending!=null?pending:failed!=null?failed:current;
+        String label=c!=null && c.mode==Catalog.SEARCH?c.query:"搜索视频或 BV 号";
+        text(g,label,272,20,w-392,meta,MUTED);
+        text(g,"S",w-103,20,22,small,MUTED);
+        for(int i=0;i<3;i++)pill(g,w-51+i*12,28,7,7,INK);
+    }
+    private void bar(Graphics g){
+        if(comments)text(g,"回车展开全文",22,75,275,small,MUTED);
+        else for(int i=0;i<3;i++){
+            int x=22+i*87;boolean on=i==mode();
+            text(g,names[i],x,73,129,on?key:small,on?ROSE:MUTED);
+            if(on)pill(g,x+2,103,i==2?78:38,5,Pink.MAIN);
+        }
+        Catalog c=pending!=null?pending:failed!=null?failed:current;
+        if(c!=null){
+            String n=c.count==0?"":(selected+1)+" / "+c.count;
+            if(pending==null)right(g,n,390,76,meta,MUTED);
+            right(g,"第 "+c.page+" 页",494,75,small,INK);
+            for(int i=0;i<2;i++){
+                int x=512+i*57;
+                pill(g,x,67,46,36,FAINT);
+                boolean enabled=i==0?c.page>1:c.more;
+                g.setColor(enabled?INK:0xBCBAC4);
+                for(int j=0;j<3;j++){
+                    int m=x+17+j+(i==0?0:7),o=m+(i==0?7:-7);
+                    g.drawLine(m,85,o,78);g.drawLine(m,85,o,92);
+                }
+            }
+        }
+    }
+    private void picture(Graphics g,Item item,int rank,int y){
+        int x=23;Bitmap image=cached(item.picture);
+        if(image!=null)g.drawBitmap(x,y,128,72,image,0,0);
+        else{
+            g.setColor(0xF8E8EF);g.fillRoundRect(x,y,128,72,12,12);
+            text(g,rank<10?"0"+rank:""+rank,x+12,y+12,94,brand,0xBC7891);
+        }
+        if(item.time.length()>0){
+            int tw=badge.getAdvance(item.time)+12;
+            g.setColor(0x332B36);g.fillRoundRect(x+124-tw,y+47,tw,21,7,7);
+            text(g,item.time,x+130-tw,y+48,tw,badge,Pink.WHITE);
+        }
+    }
+    private void row(Graphics g,int n,int y){
+        Item item=current.items[n];boolean chosen=selected==n;
+        int w=getWidth(),x=comments?25:166,max=w-x-26;
+        if(chosen){
+            g.setColor(WASH);g.fillRoundRect(10,y+3,w-20,104,18,18);
+            pill(g,10,y+21,5,68,Pink.MAIN);
+        }else rect(g,x,y+109,max,1,DIVIDER);
+        if(!comments)picture(g,item,1+n+(current.page-1)*10,y+19);
+        if(comments){
+            text(g,item.owner,x,y+9,w-239,small,ROSE);
+            right(g,item.time+"   "+item.stat,w-25,y+10,meta,MUTED);
+        }
+        String title=item.title;
+        if(item.titleBreak==0)item.titleBreak=fit(body,title,0,max);
+        int cut=item.titleBreak;
+        int yy=y+(comments?37:12);
+        text(g,title.substring(0,cut),x,yy,max,body,INK);
+        if(cut<title.length())text(g,title.substring(cut,Math.min(title.length(),cut+100)),x,yy+27,max,body,INK);
+        if(!comments){
+            String stat=item.stat;
+            int reserved=meta.getAdvance(stat);
+            text(g,item.owner,x,y+73,max-reserved-12,meta,MUTED);
+            if(stat.length()>0)right(g,stat,w-26,y+73,meta,MUTED);
+        }
+    }
+    private void hint(Graphics g,String s){
+        int w=getWidth();rect(g,0,442,w,1,DIVIDER);
+        text(g,s,22,451,w-37,meta,notice.length()==0?MUTED:ROSE);
+    }
+    private void paintMenu(Graphics g){
+        int w=getWidth();
+        for(int i=0;i<options.length;i++){
+            int y=74+i*44;
+            if(i==option){g.setColor(WASH);g.fillRoundRect(14,y,w-28,43,14,14);}
+            text(g,options[i],35,y+8,w-150,key,i==option?ROSE:INK);
+            right(g,shortcuts[i],w-37,y+10,small,MUTED);
+        }
+        hint(g,"v"+BiliBerry.VERSION+"     回车  选择       Back  收起");
+    }
+    private void paintText(Graphics g){
+        Item item=current.items[selected];
+        text(g,item.owner,29,84,getWidth()-226,key,ROSE);
+        right(g,item.time+"   "+item.stat,getWidth()-31,85,meta,MUTED);
+        for(int i=0;i<10 && lineTop+i<lineCount;i++)
+            text(g,lines[lineTop+i],30,124+i*30,getWidth()-58,body,INK);
+        hint(g,"上下滚动     空格  翻页     Back  收起      "+Math.min(lineTop+10,lineCount)+" / "+lineCount);
+    }
+    protected void paint(Graphics g){
+        header(g);
+        if(menuOpen){paintMenu(g);return;}
+        if(reading){paintText(g);return;}
+        bar(g);
+        if(pending!=null || current==null || current.count==0 || failed!=null){
+            String s=failed!=null?"暂时无法加载":pending!=null||current==null?"正在加载…":
+                comments?"暂无公开评论":mode()==2?"还没有收藏":"没有找到视频";
+            String t=failed!=null?notice:pending!=null||current==null?"正在通过 Wi-Fi 连接 B 站":
+                comments?"按 Back 返回视频详情":mode()==2?"在视频详情按 F 收藏到本机":"按 S 换个关键词试试";
+            text(g,s,28,212,getWidth()-58,med,INK);text(g,t,28,256,getWidth()-58,small,MUTED);
+        }else for(int i=0;i<3 && top+i<current.count;i++)row(g,top+i,111+110*i);
+        hint(g,failed!=null?"R  重试      L  日志      Back  返回":notice.length()>0?notice:
+            comments?"回车  全文     P  上页     空格  下页     Back  返回":
+            "回车  详情     P  上页     空格  下页     R  刷新     M  菜单");
+    }
+}

@@ -1,0 +1,50 @@
+package app.biliberry;
+
+import net.rim.device.api.ui.Manager;
+import net.rim.device.api.ui.container.MainScreen;
+
+/** One short browser stack. Comments reuse the list widgets, not the home state. */
+final class Home extends MainScreen {
+    private final FeedPanel panel;
+    private final BiliBerry app;
+    private boolean launched;
+    Home(BiliBerry app){this(app,null);}
+    Home(BiliBerry app,String aid){
+        super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
+        this.app=app;panel=new FeedPanel(app,this,aid);add(panel);
+    }
+    void start(){launched=true;panel.resume();}
+    void pauseFeed(){panel.suspend();}
+    void results(String query){panel.request(Catalog.SEARCH,query,1);}
+    void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
+    protected void onObscured(){super.onObscured();if(launched)pauseFeed();}
+    protected void onExposed(){super.onExposed();if(launched)panel.resume();}
+    protected void onUndisplay(){if(launched)pauseFeed();super.onUndisplay();}
+    public boolean onMenu(int instance){if(!panel.comments)panel.menu();return true;}
+    protected boolean keyChar(char c,int flags,int time){
+        char k=Character.toLowerCase(c);
+        if(c==10||c==13){panel.choose();return true;}
+        if(c==' '){panel.next(1);return true;}
+        if(k=='p'){panel.next(-1);return true;}
+        if(k=='r'){panel.retry();return true;}
+        if(k=='l'){app.logs();return true;}
+        if(!panel.comments){
+            if(k=='s'){app.search();return true;}
+            if(k=='h'){panel.tab(0);return true;}
+            if(k=='f'){panel.tab(2);return true;}
+            if(k=='m'){panel.menu();return true;}
+            int tool="vwabntl".indexOf(k);
+            if(tool>=0){panel.tool(tool);return true;}
+        }
+        return super.keyChar(c,flags,time);
+    }
+    public boolean onClose(){
+        if(!panel.back())leave();
+        return true;
+    }
+    void leave(){
+        pauseFeed();launched=false;
+        LogBook.save();close();
+    }
+    protected boolean onSavePrompt(){return true;}
+}

@@ -1,0 +1,39 @@
+package app.biliberry;
+import java.io.*;
+import java.net.*;
+import bbl21.bc.crypto.tls.BBClient;
+public final class LiveCatalogTest {
+    private static void ok(boolean b){if(!b)throw new AssertionError();}
+    static Catalog load(int type,String arg,int page)throws Exception{
+        FeedWire w=new FeedWire(false);
+        try{
+            w.start();Catalog c=new Catalog(type,arg,page);w.read(c);
+            System.out.println("Catalog "+type+" page "+page+" items "+c.count+" more "+c.more);
+            return c;
+        }finally{w.cancel();}
+    }
+    public static void main(String[] args)throws Exception{
+        Catalog hot=load(0,"",1),second=load(0,"",2),results=load(1,"黑莓",1);
+        ok(hot.count==10 && second.count>0 && results.count>0);
+        ok(!hot.items[0].bv.equals(second.items[0].bv));
+        FeedWire w=new FeedWire(true);w.start();
+        try{
+            int images=0;
+            for(int i=0;i<hot.count && images<3;i++)if(hot.items[i].picture.length()>0){
+                byte[] data=w.cover(hot.items[i].picture);
+                ok(FeedWire.thumbnail(data));images++;
+            }
+            ok(images>0);System.out.println("Pinned JPEG previews "+images);
+        }finally{w.cancel();}
+        VideoInfo video;
+        try(Socket s=new Socket()){
+            s.connect(new InetSocketAddress(ApiTLS.HOST,443),12000);s.setSoTimeout(15000);
+            BBClient c=new ApiTLS().connect(s.getInputStream(),s.getOutputStream(),ApiTLS.entropy());
+            video=VideoInfo.request(c.getInputStream(),c.getOutputStream(),hot.items[0].bv);
+        }
+        ok(VideoInfo.digits(video.aid));
+        Catalog comments=load(3,video.aid,1);
+        if(comments.count>0)ok(comments.items[0].title.length()>0);
+        System.out.println("PASS / public lists, Chinese search, small covers, detail and public replies");
+    }
+}

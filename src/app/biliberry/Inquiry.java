@@ -1,0 +1,171 @@
+package app.biliberry;
+
+import java.io.*;
+import javax.microedition.io.Connector;
+import javax.microedition.io.StreamConnection;
+import bbl21.me.security.SecureRandom;
+import bbl21.bc.crypto.tls.BBClient;
+
+/** Wi-Fi only. One verified API connection for detail and optional playback metadata. */
+final class Inquiry implements Runnable {
+    static final int LOCAL_PASS=4;
+    private final NetScreen view;
+    private final boolean offline;
+    private final String videoId;
+    private final long started=System.currentTimeMillis();
+    private long deadline=started+40000L;
+    private VideoInfo warming;
+    private volatile boolean finished;
+    private volatile int stage;
+    private volatile ApiTLS tls;
+    private volatile LocalChecks checks;
+    volatile String probes="??????????", probeAt="", probeFailure="", links="类复查未完成";
+    private StreamConnection socket;
+    private InputStream input;
+    private OutputStream output;
+    Inquiry(NetScreen view,boolean offline){this(view,offline,VideoInfo.ID);}
+    Inquiry(NetScreen view,boolean offline,String id){this.view=view;this.offline=offline;videoId=id;}
+    void begin(){
+        final Thread worker=new Thread(this);
+        worker.start();
+        new Thread(new Runnable(){
+            public void run(){
+                synchronized(Inquiry.this){
+                    while(!finished || warming!=null){
+                        long left=deadline-System.currentTimeMillis();
+                        if(left<=0)break;
+                        try{Inquiry.this.wait(left);}catch(InterruptedException e){break;}
+                    }
+                    if(warming!=null)endWarm(null);
+                    else if(finished)return;
+                    else finish(null,"TIMEOUT",null);
+                }
+                release();
+            }
+        }).start();
+    }
+    synchronized void cancel(){
+        if(finished && warming==null)return;
+        endWarm(null);
+        finished=true;notifyAll();
+        LogBook.note((offline?"LOCAL":"NET")+" cancel / "+where());
+        new Thread(new Runnable(){public void run(){release();LogBook.save();}}).start();
+    }
+    private synchronized void endWarm(PlayInfo link){
+        if(warming!=null){
+            warming.complete(link);warming=null;notifyAll();
+        }
+    }
+    private void detail(BBClient session,VideoInfo video)throws IOException{
+        synchronized(this){
+            if(finished)return;
+            if(video.reusable){
+                warming=video;video.preparing();
+                deadline=System.currentTimeMillis()+7000L;
+            }
+            finish(video,null,null);
+            if(warming==null)return;
+        }
+        long start=System.currentTimeMillis();
+        PlayInfo link=null;
+        try{
+            link=PlayInfo.request(session.getInputStream(),session.getOutputStream(),video);
+        }catch(IOException ignored){
+            // A server may close an idle HTTP/1.1 connection. Play retries normally.
+        }finally{
+            endWarm(link);
+            LogBook.note("API reuse "+(link==null?"miss":"ok")+" / "+(System.currentTimeMillis()-start)+"ms");
+        }
+    }
+    boolean done(){return finished;}
+    void progress(int i){if(!finished)view.update(this,10+i,null,null,0);}
+    private String where(){
+        if(offline)return "LOCAL "+(probeAt.length()>0?probeAt:(checks==null?"start":checks.where()));
+        if(stage==0)return "INIT random";
+        if(stage==1)return "Wi-Fi socket";
+        if(stage==2)return "TLS "+(tls==null?"T01 client":tls.at());
+        return "API request";
+    }
+    private synchronized void finish(VideoInfo data,String error,Throwable cause){
+        if(finished)return;
+        finished=true;notifyAll();
+        long ms=System.currentTimeMillis()-started;
+        String point=where();
+        if(tls!=null)LogBook.note("TLS "+tls.trace());
+        if(cause!=null)LogBook.failure(point+" "+ms+"ms",cause);
+        else if(error!=null){
+            if(offline && error.startsWith("D"))
+                LogBook.note("LOCAL completed / "+ms+"ms / "+error);
+            else LogBook.note("ERROR "+point+" "+ms+"ms "+error);
+        }
+        else if(offline){stage=LOCAL_PASS;LogBook.note("LOCAL PASS 12/12 / T08 + ClientHello / "+ms+"ms");}
+        else LogBook.note("NET HTTP 200 / "+data.responseBytes+" B / "+ms+"ms");
+        if(error!=null && offline && (cause!=null || error.equals("TIMEOUT")))error+="  ["+point+"]";
+        if(error!=null && stage==2 && !offline){
+            String at=tls==null?"T01 client":tls.at();
+            error=error+"  ["+at+"]";
+        }
+        if(offline)LogBook.note("LOCAL REPORT "+BiliBerry.VERSION+" / C "+probes.substring(0,4)+
+            " S "+probes.substring(4)+" / LINK "+links+" / "+probeFailure);
+        LogBook.save();
+        view.update(this,stage,data,error,ms);
+    }
+    private void step(int n)throws IOException{
+        if(finished)throw new IOException("cancelled");
+        stage=n;
+        LogBook.note((offline?"":"NET ")+where()+" / "+(System.currentTimeMillis()-started)+"ms");
+        view.update(this,n,null,null,0);
+    }
+    private void release(){
+        StreamConnection sc;InputStream in;OutputStream out;
+        synchronized(this){
+            sc=socket;socket=null;in=input;input=null;out=output;output=null;
+        }
+        if(sc!=null)try{sc.close();}catch(Throwable e){LogBook.failure("NET socket close",e);}
+        if(out!=null)try{out.close();}catch(Throwable e){LogBook.failure("NET output close",e);}
+        if(in!=null)try{in.close();}catch(Throwable e){LogBook.failure("NET input close",e);}
+    }
+    public void run(){
+        try{
+            if(offline){
+                LogBook.note("LOCAL BiliBerry "+BiliBerry.VERSION+" / self-test");
+                step(2);
+                checks=new LocalChecks(this);
+                checks.run();
+                finish(null,checks.result(),null);
+                return;
+            }
+            LogBook.note("NET BiliBerry "+BiliBerry.VERSION+" / Wi-Fi / TLS 1.2 / start");
+            SecureRandom random=ApiTLS.entropy();
+            step(1);
+            StreamConnection sc=(StreamConnection)Connector.open("socket://"+ApiTLS.HOST+
+                ":443;deviceside=true;interface=wifi",Connector.READ_WRITE,true);
+            synchronized(this){socket=sc;}
+            if(finished)return;
+            InputStream in=sc.openInputStream();synchronized(this){input=in;}
+            if(finished)return;
+            OutputStream out=sc.openOutputStream();synchronized(this){output=out;}
+            step(2);
+            long open=System.currentTimeMillis();
+            tls=new ApiTLS();
+            BBClient session=tls.connect(in,out,random);
+            step(3);
+            long sent=System.currentTimeMillis();
+            VideoInfo result=VideoInfo.request(session.getInputStream(),session.getOutputStream(),videoId);
+            result.detailTLS=sent-open;
+            LogBook.note("DETAIL setup "+(open-started)+"ms TLS "+(sent-open)
+                +"ms JSON "+(System.currentTimeMillis()-sent)+"ms");
+            result.random=random;
+            detail(session,result);
+            try{session.close();}catch(Throwable e){LogBook.failure("NET TLS close",e);}
+        }catch(SecurityException e){
+            finish(null,offline?"PERMISSION / LOCAL":"PERMISSION / Wi-Fi",e);
+        }catch(Throwable e){
+            String msg=(tls==null || e instanceof Error)?null:tls.certificateIssue;
+            if(msg==null)msg=Codes.reason(e);
+            String why=e.getMessage();
+            if(stage==3 && why!=null && (why.startsWith("HTTP ")||why.startsWith("API ")||why.startsWith("JSON "))) msg=why;
+            finish(null,msg,e);
+        }finally{endWarm(null);release();}
+    }
+}

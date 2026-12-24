@@ -1,0 +1,229 @@
+package app.biliberry;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.microedition.media.protocol.SourceStream;
+
+public final class StreamTest {
+    private static int count;
+    private static void ok(boolean b){if(!b)throw new AssertionError("media #"+count);count++;}
+    private static final String link="https://upos-a.bilivideo.com/path/test.mp4?tag=1&v=1";
+    private static final String data="{\"code\":0,\"data\":{\"quality\":16,\"format\":\"mp4\",\"video_codecid\":7,"+
+        "\"durl\":[{\"url\":\""+link+"\",\"size\":9876543,\"backup_url\":[\"https://upos-hz-mirrorakam.akamaized.net/t.mp4\"]}]}}";
+    private static void rejected(String s)throws Exception{
+        try{PlayInfo.parse(s);throw new AssertionError("accepted bad video");}catch(IOException expected){count++;}
+    }
+    static void metadata(Path root)throws Exception{
+        String bv="BV1abcde23Fk";
+        ok(bv.equals(VideoInfo.normalize("bv1abcde23Fk ")));
+        ok(VideoInfo.normalize("BV1abcde23F?")==null && VideoInfo.normalize("BV1abcde23F\nFoo")==null);
+        VideoInfo v=VideoInfo.parse("{\"code\":0,\"data\":{\"title\":\"sample\",\"bvid\":\""+bv+"\",\"cid\":2,\"duration\":35,"+
+                "\"pages\":[{\"cid\":1000000000001,\"duration\":15},{\"cid\":22,\"duration\":20}]}}",bv);
+        ok(v.multipart && "1000000000001".equals(v.cid) && "0:15".equals(v.duration()));
+        ByteArrayOutputStream request=new ByteArrayOutputStream();
+        PlayInfo p=PlayInfo.request(new ByteArrayInputStream(("HTTP/1.1 200 OK\r\nContent-Length: "+data.length()+"\r\n\r\n"+data).getBytes("UTF-8")),request,v);
+        ok(request.toString("UTF-8").contains("bvid="+bv+"&cid=1000000000001&qn=16&fnval=1"));
+        ok(p.bytes==9876543 && p.primary.path.endsWith("?tag=1&v=1") && p.backup!=null);
+        ok(PlayInfo.parse(data.replace(link,"http://x.invalid/a.mp4")).primary.host.equals(MediaUrl.AKAM));
+        rejected(data.replace("\"mp4\"","\"flv\""));
+        rejected(data.replace(":16,",":32,"));
+        rejected(data.replace(":7,",":12,"));
+        rejected(data.replace("9876543","9876543210"));
+        rejected(data.replace("\"quality\"","\"is_preview\":1,\"quality\""));
+        rejected(data.replace("\"durl\":[","\"durl\":[{},"));
+        rejected("{\"code\":-404}");rejected("{\"code\":0,\"data\":{\"dash\":{}}}");
+        for(String u:new String[]{"http://upos-a.bilivideo.com/a.mp4","https://upos-a.bilivideo.com.attacker.net/a.mp4",
+                "https://upos-a.bilivideo.com:80/a.mp4","https://upos-a.bilivideo.com@other.net/a.mp4",
+                "https://upos-a.b.bilivideo.com/a.mp4","https://other.akamaized.net/a.mp4",link+"\r\nCookie:x",link+"#frag",link.replace("mp4","m4s")})
+            ok(MediaUrl.parse(u)==null);
+        byte[] a=Files.readAllBytes(root.resolve("video-checked.der")),b=Files.readAllBytes(root.resolve("backup-checked.der"));
+        ok(ApiTLS.trusted(p.primary.host,a) && ApiTLS.trusted(p.backup.host,b));
+        ok(!ApiTLS.trusted(p.primary.host,b) && !ApiTLS.trusted(p.backup.host,a) && !ApiTLS.trusted(ApiTLS.HOST,a));
+        request.reset();p.primary.request(request,bv,71);
+        String h=request.toString("UTF-8");
+        ok(h.contains("Range: bytes=71-\r\n") && h.contains("Referer: https://www.bilibili.com/video/"+bv+"/") && !h.contains("Cookie:"));
+    }
+    static MediaReply reply(String header,int offset,String tag)throws Exception{
+        byte[] b=(header+"\r\nABCDEFGHIJ").getBytes("UTF-8");
+        return new MediaReply(new ByteArrayInputStream(b),offset,10,tag);
+    }
+    static void framing()throws Exception{
+        String h="HTTP/1.1 206 Partial Content\r\nContent-Length: 10\r\nContent-Range: bytes 0-9/10\r\nETag: abc\r\n";
+        String seq="HTTP/1.1 200 OK\r\nContent-Length: 10\r\n";
+        MediaReply one=reply(h,0,"abc");byte[] out=new byte[16];
+        ok(one.ranges() && one.read()=='A' && one.read(out,1,15)==9 && out[9]=='J' && one.read()==-1);
+        ok(!reply(seq,0,null).ranges());
+        for(String bad:new String[]{h.replace("0-9","1-9"),h.replace("/10","/12"),h.replace("206","403"),
+                h.replace("206","302"),h+"Content-Length: 10\r\n",h+"Transfer-Encoding: chunked\r\n",
+                h.replace("abc","def"),h.replace(": 10",": 11"),h+"Content-Encoding: gzip\r\n"}){
+            try{reply(bad,0,"abc");throw new AssertionError();}catch(IOException e){count++;}
+        }
+        try{reply(seq,1,null);throw new AssertionError();}catch(IOException e){count++;}
+    }
+    static class Memory extends MediaPipe {
+        byte[] data;
+        boolean ranges=true,failOnce;
+        volatile boolean stopped;
+        volatile int opens,transferred;
+        Memory(byte[] bytes){data=bytes;}
+        InputStream open(final int pos)throws IOException{
+            opens++;
+            return new InputStream(){
+                private int index=pos;
+                public int read(){throw new AssertionError();}
+                public int read(byte[] buf,int off,int len)throws IOException{
+                    if(failOnce && index>=6000){failOnce=false;throw new IOException("dropped");}
+                    int n=Math.min(Math.min(data.length-index,len),587);
+                    System.arraycopy(data,index,buf,off,n);index+=n;transferred+=n;
+                    return n;
+                }
+            };
+        }
+        void cancel(){stopped=true;}
+        boolean ranges(){return ranges;}
+        void release(){}
+    }
+    static void exercise()throws Exception{
+        byte[] bytes=new byte[2100007];new Random(42).nextBytes(bytes);
+        System.arraycopy("ftyp".getBytes("UTF-8"),0,bytes,4,4);
+        Memory p=new Memory(bytes);p.failOnce=true;
+        MediaBuffer b=new MediaBuffer(p,bytes.length,8192);
+        try{
+            b.prime();b.prime();Thread.sleep(100);
+            ok(p.transferred>=4096 && p.transferred<=7168);
+            ok(b.getSeekType()==SourceStream.RANDOM_ACCESSIBLE);
+            byte[] dest=new byte[5937];
+            ok(b.seek(bytes.length)==bytes.length && b.read(dest,0,1)==-1);
+            ok(b.seek(0)==0);
+            int off=0;
+            while(off<bytes.length){
+                int n=b.read(dest,0,dest.length);
+                ok(n>0 && Arrays.equals(Arrays.copyOfRange(bytes,off,off+n),Arrays.copyOf(dest,n)));
+                off+=n;
+            }
+            ok(b.read(dest,0,1)==-1 && b.tell()==bytes.length && p.opens==2);
+            Random r=new Random(333);
+            for(int i=0;i<400;i++){
+                int x=r.nextInt(bytes.length-2000);
+                ok(b.seek(x)==x);
+                int n=b.read(dest,5,2000);
+                ok(n>0 && Arrays.equals(Arrays.copyOfRange(bytes,x,x+n),Arrays.copyOfRange(dest,5,5+n)));
+            }
+            ok(b.seek(-1)==0 && b.seek(Long.MAX_VALUE)==bytes.length && b.read(dest,0,1)==-1);
+        }finally{b.shutdown();}
+        ok(p.stopped);
+        Memory seq=new Memory(bytes);seq.ranges=false;
+        b=new MediaBuffer(seq,bytes.length,8192);
+        try{
+            b.prime();ok(b.getSeekType()==SourceStream.NOT_SEEKABLE);
+            try{b.seek(30000);throw new AssertionError();}catch(IOException e){count++;}
+        }finally{b.shutdown();}
+        b=new MediaBuffer(new Memory(new byte[32]),32,256);
+        try{b.prime();throw new AssertionError();}catch(IOException e){ok("MP4 HEADER".equals(e.getMessage()));}
+        finally{b.shutdown();}
+    }
+    static void indexProbe()throws Exception{
+        // Simulate an MP4 with a 304636-byte moov box at byte 32. The player
+        // skips outside the initial prefetch, checks the index again, then
+        // probes the tail without reading it. All data should use one GET.
+        byte[] bytes=new byte[1600000];new Random(9).nextBytes(bytes);
+        System.arraycopy("ftyp".getBytes("UTF-8"),0,bytes,4,4);
+        final CountDownLatch stalled=new CountDownLatch(1),allow=new CountDownLatch(1);
+        Memory p=new Memory(bytes){
+            InputStream open(int offset){
+                opens++;
+                return new ByteArrayInputStream(data,offset,data.length-offset){
+                    public int read(byte[] out,int off,int len){
+                        if(pos==32768){
+                            stalled.countDown();
+                            try{allow.await();}catch(InterruptedException e){throw new AssertionError();}
+                        }
+                        return super.read(out,off,len);
+                    }
+                };
+            }
+        };
+        MediaBuffer b=MediaBuffer.online(p,bytes.length);
+        ExecutorService exec=Executors.newSingleThreadExecutor();
+        try{
+            Future<?> ready=exec.submit(()->{b.prime();return null;});
+            ok(stalled.await(2,TimeUnit.SECONDS));ready.get(2,TimeUnit.SECONDS);
+            byte[] dest=new byte[1];
+            b.seek(304668);allow.countDown();
+            ok(b.read(dest,0,1)==1 && dest[0]==bytes[304668]);
+            b.seek(40);ok(b.read(dest,0,1)==1 && dest[0]==bytes[40]);
+            b.seek(bytes.length-16);ok(b.tell()==bytes.length-16);
+            b.seek(304669);ok(b.read(dest,0,1)==1 && dest[0]==bytes[304669]);
+            ok(p.opens==1);
+        }finally{allow.countDown();b.shutdown();exec.shutdownNow();}
+    }
+    static void warmLink()throws Exception{
+        VideoInfo v=new VideoInfo();
+        PlayInfo link=PlayInfo.parse(data);
+        v.preparing();v.complete(link);
+        ok(v.take()==link && v.take()==null);
+        v.preparing();v.forget();v.complete(link);ok(v.take()==null);
+        v.preparing();v.complete(null);ok(v.take()==null);
+        ExecutorService exec=Executors.newSingleThreadExecutor();
+        try{
+            v.preparing();
+            Future<PlayInfo> wait=exec.submit(()->v.take());
+            v.complete(link);ok(wait.get(1,TimeUnit.SECONDS)==link);
+            v.preparing();
+            Future<PlayInfo> cancel=exec.submit(()->v.take());
+            v.forget();ok(cancel.get(1,TimeUnit.SECONDS)==null);
+        }finally{exec.shutdownNow();}
+    }
+    static void rewindDuringRead()throws Exception{
+        final byte[] bytes=new byte[256];new Random(4).nextBytes(bytes);
+        System.arraycopy("ftyp".getBytes("UTF-8"),0,bytes,4,4);
+        final CountDownLatch reading=new CountDownLatch(1),resume=new CountDownLatch(1);
+        final Memory pipe=new Memory(bytes){
+            InputStream open(int offset){
+                return new ByteArrayInputStream(bytes){
+                    public int read(byte[] buf,int off,int len){
+                        if(pos==56){
+                            reading.countDown();
+                            try{resume.await();}catch(InterruptedException e){throw new AssertionError();}
+                        }
+                        int n=super.read(buf,off,len);transferred+=n;return n;
+                    }
+                };
+            }
+        };
+        MediaBuffer b=new MediaBuffer(pipe,bytes.length,64);
+        byte[] out=new byte[32];
+        try{
+            b.prime();
+            ok(b.read(out,0,32)==32 && reading.await(2,TimeUnit.SECONDS));
+            ok(b.seek(0)==0);
+            resume.countDown();
+            long deadline=System.nanoTime()+2000000000L;
+            while(pipe.transferred<=56 && System.nanoTime()<deadline)Thread.sleep(1);
+            ok(pipe.transferred>56);
+            ok(b.read(out,0,32)==32 && Arrays.equals(out,Arrays.copyOf(bytes,32)));
+        }finally{resume.countDown();b.shutdown();}
+    }
+    static void cancellation()throws Exception{
+        final CountDownLatch reading=new CountDownLatch(1),stop=new CountDownLatch(1);
+        final MediaBuffer b=new MediaBuffer(new Memory(new byte[100]){
+            InputStream open(int pos){return new InputStream(){
+                public int read()throws IOException{
+                    reading.countDown();
+                    try{stop.await();}catch(InterruptedException e){}
+                    throw new IOException("closed");
+                }
+            };}
+            void cancel(){stop.countDown();}
+        },100,256);
+        Thread pending=new Thread(){public void run(){try{b.prime();}catch(IOException expected){}}};
+        pending.start();ok(reading.await(2,TimeUnit.SECONDS));
+        b.shutdown();pending.join(2000);ok(!pending.isAlive());
+    }
+    public static void main(String[] args)throws Exception{
+        metadata(Paths.get(args[0]));framing();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();
+        System.out.println("PASS / "+count+" media checks, 400 seeks, bounded prefetch, restart, abort and origin policy");
+    }
+}

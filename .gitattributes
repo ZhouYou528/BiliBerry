@@ -1,0 +1,9 @@
+*.java text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.jad -text
+*.cod binary
+*.zip binary
+*.png binary
+*.mp4 binary
+*.der binary

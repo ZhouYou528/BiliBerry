@@ -1,0 +1,257 @@
+"""Minimum non-device substitutes for exercising the worker. Not shipped inside the COD."""
+from pathlib import Path
+
+def compile_test(folder, javac, api, root, call):
+    import os
+    api=os.pathsep.join(map(str,[root/"build/client.jar",api]))
+    classes={
+        'net.rim.device.api.ui.decor.BackgroundFactory':'public class BackgroundFactory { public static Object createSolidBackground(int color){return null;} }',
+        'net.rim.device.api.ui.component.Menu':'public class Menu {}',
+        'javax.microedition.rms.RecordStore':RMS,
+        'app.biliberry.Pink':'final class Pink { static final int FOCUS=0xFFDFE9; static void menu(Object m){} }',
+        "javax.microedition.media.MediaException":"public class MediaException extends Exception {}",
+        'net.rim.device.api.system.Display':'public class Display { public static int getWidth(){return 640;} }',
+        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32; public static int key(int c){return c;} }',
+        'net.rim.device.api.ui.Field':'public class Field {}',
+        'app.biliberry.LoadingPanel':'''final class LoadingPanel extends net.rim.device.api.ui.Field {
+            LoadingPanel(String title){} void update(int step,String message){}
+        }''',
+        'net.rim.device.api.ui.Font':'''public class Font {
+            public static final int PLAIN=0;
+            public static Font getDefault(){return new Font();}
+            public Font derive(int a,int b){return this;}
+        }''',
+        'net.rim.device.api.ui.component.LabelField':'''public class LabelField extends net.rim.device.api.ui.Field {
+            public LabelField(String text){}
+            public void setBackground(Object b){} public void setFont(net.rim.device.api.ui.Font f){} public void setText(String t){}
+        }''',
+        'net.rim.device.api.ui.container.MainScreen':'''public class MainScreen {
+            public int labels,videos;
+            public MainScreen(long flags){} protected void makeMenu(net.rim.device.api.ui.component.Menu m,int i){}
+            public void setStatus(net.rim.device.api.ui.Field f){labels++;}
+            public void add(net.rim.device.api.ui.Field f){videos++;}
+            public void delete(net.rim.device.api.ui.Field f){videos--;}
+            protected boolean keyChar(char c,int flags,int time){return false;}
+            protected boolean keyRepeat(int code,int time){return false;}
+        }''',
+        'javax.microedition.media.protocol.DataSource':'''public abstract class DataSource {
+            protected DataSource(String locator){}
+        }''',
+        'javax.microedition.media.Manager':'''public class Manager {
+            public static Player player;
+            public static javax.microedition.media.protocol.DataSource last;
+            public static int mode;
+            public static Player createPlayer(java.io.InputStream in,String type){mode=0;return player;}
+            public static Player createPlayer(javax.microedition.media.protocol.DataSource s){last=s;mode=1;return player;}
+        }''',
+        'app.biliberry.MediaConnection':'''final class MediaConnection extends MediaPipe {
+            long firstTLS;
+            static volatile boolean cancelled;
+            final byte[] bytes=new byte[900000];
+            MediaConnection(VideoInfo v,Playback view){
+                cancelled=false;
+                bytes[4]='f';bytes[5]='t';bytes[6]='y';bytes[7]='p';bytes[800000]=47;
+            }
+            int resolve(){return bytes.length;}
+            java.io.InputStream open(int off){return new java.io.ByteArrayInputStream(bytes,off,bytes.length-off);}
+            boolean ranges(){return true;}
+            void cancel(){cancelled=true;}
+            void release(){}
+        }''',
+        'app.biliberry.BiliBerry':'''final class BiliBerry {
+            int uiTasks;
+            String result;
+            void invokeAndWait(Runnable r){ uiTasks++;r.run(); }
+            void invokeLater(Runnable r){ uiTasks++;r.run(); }
+            void dismiss(Playback p){}
+            void finished(Playback p,String state,String detail){ result=state; }
+        }
+        final class Codes { static String reason(Throwable e){return e.toString();} }'''
+    }
+    sources=[]
+    for key,body in classes.items():
+        path=folder/(key.replace('.','/')+'.java')
+        path.parent.mkdir(exist_ok=True,parents=True)
+        path.write_text('package '+key.rsplit('.',1)[0]+';\n'+body)
+        sources.append(path)
+    call(javac,'-encoding','UTF-8','-classpath',api,'-d',folder,*sources,
+         root/'src/app/biliberry/LogBook.java',root/'src/app/biliberry/Playback.java',root/'src/app/biliberry/Fixture.java',
+         root/'tests/PlaybackTest.java')
+
+RMS='''public class RecordStore {
+    public static boolean deny;
+    public static byte[] data;
+    public static RecordStore openRecordStore(String id,boolean create) {
+        if(deny)throw new SecurityException("blocked");
+        return new RecordStore();
+    }
+    public int getNumRecords(){return data==null?0:1;}
+    public byte[] getRecord(int id){if(id!=1)throw new AssertionError();return data;}
+    public int addRecord(byte[] b,int start,int n){if(data!=null)throw new AssertionError();setRecord(1,b,start,n);return 1;}
+    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();data=java.util.Arrays.copyOfRange(b,start,start+n);}
+    public void closeRecordStore(){}
+}'''
+
+def log_test(folder, home, jar, root, call):
+    import os
+    classes={
+        'javax.microedition.rms.RecordStore':RMS,
+        'javax.microedition.io.Connection':'public interface Connection {void close();}',
+        'javax.microedition.io.StreamConnection':'''public interface StreamConnection extends Connection {
+            java.io.InputStream openInputStream();
+            java.io.OutputStream openOutputStream();
+        }''',
+        'javax.microedition.io.file.FileConnection':'''public interface FileConnection extends javax.microedition.io.Connection {
+            boolean exists();void create();java.io.OutputStream openOutputStream();
+        }''',
+        'javax.microedition.io.Connector':'''public class Connector {
+            public static Connection test;
+            public static String path;public static int calls, unavailable;
+            public static Connection open(String name,int mode,boolean timeouts){
+                calls++;if(test==null)throw new SecurityException();
+                path=name;return test;
+            }
+            public static Connection open(String name,int mode)throws java.io.IOException {
+                Connection result=open(name,mode,false);
+                if(unavailable>=1 && name.startsWith("file:///SDCard/"))throw new java.io.IOException("no SD");
+                if(unavailable>=2 && name.contains("/documents/"))throw new IllegalArgumentException("no folder");
+                if(unavailable>=3)throw new java.io.IOException("read only");
+                return result;
+            }
+        }''',
+        'app.biliberry.NetScreen':'''final class NetScreen {
+            int stage;String reason;
+            void update(Inquiry sender,int n,VideoInfo v,String s,long elapsed){stage=n;reason=s;}
+        }'''
+    }
+    files=[]
+    for key,body in classes.items():
+        path=folder/(key.replace('.','/')+'.java')
+        path.parent.mkdir(exist_ok=True,parents=True)
+        path.write_text('package '+key.rsplit('.',1)[0]+';\n'+body)
+        files.append(path)
+    call(home/'bin/javac','-encoding','UTF-8','-classpath',jar,'-d',folder,*files,root/'tests/LogTest.java')
+    call(home/'bin/java','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.LogTest')
+    # Omit a dependency from a throwaway copy only. The release JAR stays untouched.
+    import zipfile
+    tls='bbl21/bc/crypto/tls/'
+    # Fail several actual steps at once. A missing stage and a failed
+    # invocation must remain distinguishable, and the bitmap must be lossless.
+    for case,omitted,status in [
+        ('leaves',['BBGreeting','BBHeader','BBSettings'],'E+L+EL+++L'),
+        ('drivers',['BBClient','BBServerHello'],'L+++L+++++'),
+        ('options',['BBOptions','BBExtensions'],'E++LE++L++')]:
+        control=folder/('omit-'+case+'.jar')
+        with zipfile.ZipFile(jar) as source, zipfile.ZipFile(control,'w') as dest:
+            inventory=source.read('protocol.txt').decode().splitlines()
+            mask=''.join('1' if n.split('.')[-1] in omitted else '0' for n in inventory)
+            assert len(mask)==60 and mask.count('1')==len(omitted)
+            stats=str(60-len(omitted))+'/60   '+format(int(mask,2),'015X')
+            for entry in source.namelist():
+                if entry not in {tls+n+'.class' for n in omitted}:
+                    dest.writestr(entry,source.read(entry))
+        call(home/'bin/java','-cp',os.pathsep.join(map(str,[folder,control])),'app.biliberry.LogTest',status,stats)
+    for name,stage,drop,ids in [
+            ('key','T06 PublicKeyFactory','bbl21/bc/crypto/util/PublicKeyFactory',['D01']),
+            ('profiles','E01 provider','bbl21/bc/asn1/sec/BiliTlsCurves',['D02','D03']),
+            ('field','E04 field','bbl21/bc/math/field/FiniteFields',['D02','D03']),
+            ('queue','T08a queues',tls+'ByteQueue',['D04','D11','D12']),
+            ('sink','T08b record',tls+'BBHashOutput',['D06','D07','D11','D12']),
+            ('defhash','T09c record init',tls+'DeferredHash',['D08','D12']),
+            ('message','T08.0 base',tls+'BBHandshakeMessage',['D09','D11','D12']),
+            ('base','T08.0 base',tls+'BBBase',['D11','D12']),
+            ('versions','T08.v version',tls+'BBVersions',['D11','D12']),
+            ('resume','T08.s session',tls+'BBResume',['D11','D12']),
+            ('offers','T08.o offers',tls+'BBOffers',['D11','D12']),
+            ('ext','T08.x extension',tls+'BBExtKey',['D11','D12']),
+            ('flow','T08f flow',tls+'BBClientFlow',['D11','D12']),
+            ('hello','T08g server',tls+'BBServerHello',['D11','D12']),
+            ('pair','T08.1 client',tls+'BBClient',['D11','D12','BBClient、BBServerHello']),
+            ('client','T08.1 client',tls+'BBClient',['D11','D12'])]:
+        missing=folder/('test-missing-'+name+'.jar')
+        omitted={drop+'.class'}
+        if name=='pair':omitted.add(tls+'BBServerHello.class')
+        with zipfile.ZipFile(jar) as source, zipfile.ZipFile(missing,'w') as dest:
+            assert omitted.issubset(source.namelist())
+            for entry in source.namelist():
+                if entry not in omitted:
+                    dest.writestr(entry,source.read(entry))
+        call(home/'bin/java','-cp',os.pathsep.join(map(str,[folder,missing])),'app.biliberry.LogTest',stage,drop,*ids)
+    # In this copy both target class files exist, but their test-only common
+    # superclass is absent. Exercise a linkage error, not a missing JAR entry.
+    broken=folder/'broken'
+    broken.mkdir()
+    src=broken/'Broken.java'
+    src.write_text('''package bbl21.bc.crypto.tls;
+        class AbsentBase {}
+        class BBClient extends AbsentBase {}
+        class BBServerHello extends AbsentBase {}
+    ''')
+    call(home/'bin/javac','-d',broken,src)
+    fixture=folder/'test-broken-link.jar'
+    pair={tls+'BBClient.class',tls+'BBServerHello.class'}
+    with zipfile.ZipFile(jar) as source,zipfile.ZipFile(fixture,'w') as dest:
+        for n in source.namelist():
+            dest.writestr(n,(broken/n).read_bytes() if n in pair else source.read(n))
+        assert pair.issubset(dest.namelist()) and tls+'AbsentBase.class' not in dest.namelist()
+    call(home/'bin/java','-cp',os.pathsep.join(map(str,[folder,fixture])),'app.biliberry.LogTest',
+         'T08.1 client',tls+'AbsentBase','D11','D12','BBClient、BBServerHello')
+    # Reproduce the original failing lookup without making the old wrappers available.
+    stripped=folder/'test-no-x9.jar'
+    with zipfile.ZipFile(jar) as source, zipfile.ZipFile(stripped,'w') as dest:
+        for entry in source.namelist():
+            if entry.startswith('bbl21/bc/asn1/x9/'):continue
+            dest.writestr(entry,source.read(entry))
+    call(home/'bin/java','-cp',os.pathsep.join(map(str,[folder,stripped])),'app.biliberry.LogTest')
+    print('PASS / offline and client hello checks also passed with X9 wrappers removed from test copy')
+    legacy=folder/'test-generic.jar'
+    with zipfile.ZipFile(jar) as source, zipfile.ZipFile(legacy,'w') as dest:
+        for entry in source.namelist():
+            if '/math/ec/custom/' not in entry:
+                dest.writestr(entry,source.read(entry))
+    call(home/'bin/java','-cp',os.pathsep.join(map(str,[folder,legacy])),'app.biliberry.LogTest')
+    print('PASS / generic provider fallback if specialized classes are unavailable')
+
+def startup_test(folder, home, jar, root, call, name='LiveStartupTest'):
+    """Exercise Inquiry + MediaConnection with real TLS, faking only the device bindings."""
+    import os
+    classes={
+        'javax.microedition.rms.RecordStore':RMS,
+        'app.biliberry.Playback':'final class Playback { void loading(int step,String text){} }',
+        'app.biliberry.NetScreen':'''final class NetScreen {
+            final java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(1);
+            VideoInfo info;
+            void update(Inquiry sender,int n,VideoInfo v,String s,long elapsed){
+                if(v!=null || s!=null){info=v;ready.countDown();}
+            }
+        }''',
+        'javax.microedition.io.Connection':'public interface Connection { void close()throws java.io.IOException; }',
+        'javax.microedition.io.StreamConnection':'''public interface StreamConnection extends Connection {
+            java.io.InputStream openInputStream()throws java.io.IOException;
+            java.io.OutputStream openOutputStream()throws java.io.IOException;
+        }''',
+        'javax.microedition.io.Connector':'''public final class Connector {
+            public static int opens;
+            public static Connection open(String name,int mode,boolean timeout)throws java.io.IOException{
+                String suffix=":443;deviceside=true;interface=wifi";
+                if(!name.startsWith("socket://") || !name.endsWith(suffix))throw new AssertionError();
+                String host=name.substring(9,name.length()-suffix.length());
+                final java.net.Socket socket=new java.net.Socket();
+                socket.connect(new java.net.InetSocketAddress(host,443),12000);
+                opens++;socket.setSoTimeout(15000);
+                return new StreamConnection(){
+                    public void close()throws java.io.IOException{socket.close();}
+                    public java.io.InputStream openInputStream()throws java.io.IOException{return socket.getInputStream();}
+                    public java.io.OutputStream openOutputStream()throws java.io.IOException{return socket.getOutputStream();}
+                };
+            }
+        }'''
+    }
+    files=[]
+    for key,body in classes.items():
+        path=folder/(key.replace('.','/')+'.java')
+        path.parent.mkdir(exist_ok=True,parents=True)
+        path.write_text('package '+key.rsplit('.',1)[0]+';\n'+body)
+        files.append(path)
+    call(home/'bin/javac','-encoding','UTF-8','-classpath',jar,'-d',folder,*files,root/'tests'/(name+'.java'))
+    call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.'+name)
