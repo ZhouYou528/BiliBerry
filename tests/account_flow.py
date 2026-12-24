@@ -11,6 +11,7 @@ def run_flow(folder, home, jar, root, call):
             public void fillRect(int x,int y,int w,int h){
                 for(int j=y;j<y+h;j++)java.util.Arrays.fill(pixels,640*j+x,640*j+x+w,(byte)0);
             }
+            public int getGlobalAlpha(){return 255;} public void setGlobalAlpha(int v){}
             public void setColor(int c){} public void drawLine(int... a){}
             public void drawBitmap(int x,int y,int w,int h,net.rim.device.api.system.Bitmap b,int p,int q){}
         }''',
@@ -69,7 +70,7 @@ def run_flow(folder, home, jar, root, call):
     app=root/'src/app/biliberry'
     call(home/'bin/javac','-encoding','UTF-8','-cp',jar,'-d',folder,*files,
          app/'GridView.java',root/'tests/GridTest.java',app/'ProfilePanel.java',app/'WriteScreen.java',app/'NetScreen.java',app/'VideoEntry.java',app/'UpdateScreen.java',root/'tests/KeyboardTest.java',
-         app/'Home.java',app/'FeedPanel.java',app/'LoginScreen.java',root/'tests/AccountTest.java',root/'tests/AccountFlowTest.java')
+         app/'Home.java',app/'PlayerMenu.java',app/'FeedPanel.java',app/'LoginScreen.java',root/'tests/AccountTest.java',root/'tests/AccountFlowTest.java')
     call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.AccountFlowTest')
 
     call(home/'bin/java','-Xverify:all','-cp',os.pathsep.join(map(str,[folder,jar])),'app.biliberry.KeyboardTest')
@@ -84,6 +85,6 @@ def run_flow(folder, home, jar, root, call):
 
     # Last JVM gets the actual application class instead of AccountFlowTest's stub.
     cp=os.pathsep.join(map(str,[folder,jar]))
-    call(home/'bin/javac','-encoding','UTF-8','-cp',cp,'-d',folder,app/'BiliBerry.java',app/'Home.java',
+    call(home/'bin/javac','-encoding','UTF-8','-cp',cp,'-d',folder,app/'BiliBerry.java',app/'Home.java',app/'PlayerMenu.java',
          app/'FeedPanel.java',app/'VideoEntry.java',app/'LoginScreen.java',root/'tests/BootTest.java')
     call(home/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.BootTest')

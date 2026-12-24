@@ -7,20 +7,21 @@ final class PlayerBar extends BerryField {
     private static final int BASE=0x191922,TILE=0x2E2E3D,INK=0xFCFCFF,SOFT=0xC6C6D3,
         ACCENT=0xFF84AC,TRACK=0x40404E,READY=0xB2B2C2;
     static final int LEFT=88,RIGHT=552;
-    private static final int[] X={12,103,241,332,443,527,632};
+    private final BiliBerry app;
     private final Font regular=Font.getDefault().derive(Font.PLAIN,17);
     private final Font bold=Font.getDefault().derive(Font.BOLD,18);
     private final Font tiny=Font.getDefault().derive(Font.PLAIN,15);
     private final Playback view;
     private final int duration;
     private final String title,end;
-    private final PlayerPrefs prefs=new PlayerPrefs();
+    private final PlayerPrefs prefs;
     private final LiveText text;
-    private int choice,second,loaded,ahead,played;
-    private boolean settings,paused,closed,waiting;
+    private int second,loaded,played;
+    private boolean paused,closed,waiting;
     private String note="";
     private long until;
     PlayerBar(BiliBerry app,Playback screen,VideoInfo video){
+        this.app=app;prefs=app.playerPrefs;
         view=screen;duration=Integer.parseInt(video.seconds);
         title=video.multipart?"P"+(video.index+1)+"  "+video.partTitle():video.title;
         end=duration==0?"--:--":clock(duration);
@@ -37,14 +38,14 @@ final class PlayerBar extends BerryField {
     static int progress(long ms,int duration){
         return duration<=0?0:(int)Math.max(0L,Math.min(1000L,ms/duration));
     }
-    void tick(long ms,int buffer,int kb,boolean pause){
+    void tick(long ms,int buffer,boolean pause){
         if(closed)return;
         int now=(int)(ms/1000L),position=progress(ms,duration);
-        boolean change=now!=second || paused!=pause || loaded!=buffer || ahead!=kb || played/3!=position/3;
+        boolean change=now!=second || paused!=pause || loaded!=buffer || played/3!=position/3;
         if(note.length()!=0 && System.currentTimeMillis()>=until){note="";change=true;}
-        second=now;paused=pause;played=position;loaded=buffer;ahead=kb;
+        second=now;paused=pause;played=position;loaded=buffer;
         text.advance(ms);
-        if(change && !settings)invalidate();
+        if(change)invalidate();
     }
     void buffering(boolean active){if(active!=waiting){waiting=active;invalidate();}}
     void refresh(){if(!closed)invalidate();}
@@ -55,59 +56,35 @@ final class PlayerBar extends BerryField {
         if(closed)return;
         closed=true;text.close();prefs.save();
     }
-    boolean back(){
-        if(!settings)return false;
-        settings=false;text.preview(false);
-        if(!prefs.save())notifyUser("设置仅本次生效");
-        invalidate();return true;
-    }
-    private void adjust(int index,int step){
-        prefs.change(index,step);
+    void apply(){
+        if(closed)return;
         text.configure();
-        if(!settings){
-            if(!prefs.save())notifyUser("弹幕设置仅本次生效");
-            else notifyUser("弹幕  "+prefs.label(0));
-        }
         invalidate();
     }
     boolean key(char input){
         char k=Character.toLowerCase(input);
-        if(k=='m'){
-            if(!back()){settings=true;choice=0;text.preview(true);invalidate();}
-            return true;
-        }
-        if(k=='d'){adjust(0,1);return true;}
-        if(!settings)return false;
-        if(k==27)return back();
-        if(k=='j' || k=='k'){
-            choice=(choice+(k=='j'?1:4))%5;invalidate();
-        }else if(k=='b' || k=='n' || k==10 || k==13)adjust(choice,k=='b'?-1:1);
-        else if(k==' ')return false;
+        if(k=='m'){app.playerSettings();return true;}
+        if(k!='d' && k!='p')return false;
+        prefs.change(k=='d'?0:1,1);
+        if(!prefs.enabled())notifyUser(k=='d'?"弹幕已关闭":"下次开启弹幕时显示在"+(prefs.onVideo()?"画面":"底栏"));
+        else notifyUser(prefs.onVideo()?"已切换到画面弹幕":"已切换到底栏弹幕");
+        apply();
+        if(!prefs.save())notifyUser("设置仅本次生效");
         return true;
     }
-    protected boolean navigationMovement(int dx,int dy,int status,int time){
-        if(!settings)return false;
-        return key(dy==0?(dx>0?'n':'b'):dy>0?'j':'k');
-    }
-    protected boolean navigationClick(int status,int time){
-        if(settings)adjust(choice,1);else view.keyChar(' ',0,time);
-        return true;
-    }
+    protected boolean navigationClick(int status,int time){return view.keyChar(' ',0,time);}
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
         int x=e.getX(1),y=e.getY(1);
-        if(settings){
-            if(y<42){choice=Math.max(0,Math.min(4,x/128));invalidate();}
-            else if(y>=88)back();
-            else adjust(choice,x<320?-1:1);
-        }else if(y<38){
+        if(y<38){
             if(x>=LEFT-12 && x<=RIGHT+12 && duration>1)view.scrub(at(x,duration));
-        }else if(y>=63){
-            int i=0;
-            while(i<5 && x>=X[i+1])i++;
-            if(i==5)view.onClose();
-            else view.keyChar("j ldm".charAt(i),0,0);
-        }
+        }else if(y<63){
+            if(x>=472)view.keyChar(x<554?'j':'l',0,0);
+        }else if(x<164)view.keyChar(' ',0,0);
+        else if(x<313)key('d');
+        else if(x<449)key('p');
+        else if(x<540)key('m');
+        else view.onClose();
         return true;
     }
     private void pill(Graphics g,int x,int y,int w,int h,int color){
@@ -119,21 +96,8 @@ final class PlayerBar extends BerryField {
         int start=Math.max(0,(w-f.getAdvance(label))/2);
         text(g,label,x+start,y,w-start,f,color);
     }
-    private void drawOptions(Graphics g){
-        for(int i=0;i<5;i++){
-            int x=i*128;
-            if(choice==i)pill(g,x+7,5,114,34,TILE);
-            center(g,PlayerPrefs.NAMES[i],x,10,128,bold,choice==i?ACCENT:SOFT);
-        }
-        pill(g,15,45,181,40,TILE);pill(g,444,45,181,40,TILE);
-        center(g,"‹   B  上一个",15,53,181,bold,INK);
-        center(g,prefs.label(choice),200,52,240,key,ACCENT);
-        center(g,"N  下一个   ›",444,53,181,bold,INK);
-        center(g,"J / K 选项     B / N 调节     空格 暂停     M / Back 完成",0,93,640,regular,SOFT);
-    }
     protected void paint(Graphics g){
         rect(g,0,0,640,120,BASE);
-        if(settings){drawOptions(g);return;}
         String now=clock(second);
         center(g,now,2,8,84,now.length()>6?tiny:bold,INK);
         center(g,end,554,8,84,end.length()>6?tiny:regular,SOFT);
@@ -144,15 +108,18 @@ final class PlayerBar extends BerryField {
         pill(g,LEFT+px-7,13,14,14,ACCENT);
         String line=note.length()>0?note:waiting && !paused?"正在缓冲…":text.caption();
         boolean info=line.length()>0;
-        text(g,info?line:title,17,37,402,regular,info?ACCENT:INK);
-        right(g,"360p    预读 "+ahead+" KiB",622,37,regular,SOFT);
-        for(int i=0;i<6;i++){
-            int x=X[i],width=X[i+1]-x-5;
-            boolean play=i==1;
-            String label=i==0?"J −10":play?(paused?"空格 继续":"空格 暂停"):i==2?"L +10":
-                i==3?(prefs.mode()==0?"D 弹幕":prefs.mode()==1?"D 画面":"D 底栏"):i==4?"M 设置":"Back 返回";
-            pill(g,x,66,width,44,play?ACCENT:TILE);
-            center(g,label,x,77,width,regular,play?BASE:i==3 && prefs.mode()!=0?ACCENT:INK);
-        }
+        text(g,info?line:title,17,37,447,regular,info?ACCENT:INK);
+        center(g,"J −10",472,37,82,regular,SOFT);
+        center(g,"L +10",554,37,82,regular,SOFT);
+        pill(g,14,66,144,44,ACCENT);
+        center(g,paused?"空格 继续":"空格 暂停",14,77,144,bold,BASE);
+        pill(g,168,66,138,44,TILE);
+        center(g,"D 弹幕",168,77,89,regular,prefs.enabled()?ACCENT:INK);
+        pill(g,258,78,36,20,prefs.enabled()?ACCENT:0x656578);
+        pill(g,prefs.enabled()?276:260,80,16,16,INK);
+        pill(g,316,66,126,44,TILE);
+        center(g,prefs.onVideo()?"P 画面":"P 底栏",316,77,126,regular,INK);
+        center(g,"M 菜单",450,78,90,regular,SOFT);
+        center(g,"Back 返回",540,78,100,regular,SOFT);
     }
 }

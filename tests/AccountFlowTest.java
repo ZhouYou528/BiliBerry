@@ -142,6 +142,10 @@ final class BiliBerry {
     void results(String q){opened=q;home.results(q);}
     void resumeResults(){if(getActiveScreen()==home)home.start();}
     void popScreen(VideoEntry input){if(input!=entry)throw new AssertionError();entry=null;home.onExposed();}
+    PlayerMenu menu;
+    final PlayerPrefs playerPrefs=new PlayerPrefs();
+    void playerSettings(){menu=new PlayerMenu(this,playerPrefs);}
+    void closePlayerMenu(PlayerMenu which){if(menu==which){menu=null;playerPrefs.save();}}
     boolean restoring(){return false;}
     void loginStorageWarning(){throw new AssertionError();}
     void restored(RestoreLogin r,Account a,boolean invalid){account=a;if(invalid)SavedLogin.clear();}

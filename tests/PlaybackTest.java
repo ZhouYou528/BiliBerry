@@ -6,6 +6,9 @@ import javax.microedition.media.*;
 import javax.microedition.media.control.VideoControl;
 import net.rim.device.api.media.control.AdvancedVideoControl;
 import net.rim.device.api.ui.Field;
+import net.rim.device.api.ui.TouchEvent;
+import net.rim.device.api.ui.container.ComponentCanvas;
+import javax.microedition.rms.RecordStore;
 
 /** Exercises the real Playback event loop against a recording player.
  * No hardware or video decoding is simulated. */
@@ -110,10 +113,13 @@ public final class PlaybackTest implements InvocationHandler {
             check(view.keyChar('j',0,0));expect("seek:15000000");
             PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
             check(bar.touchEvent(new net.rim.device.api.ui.TouchEvent(320,20)));expect("seek:158000000");
-            check(bar.touchEvent(new net.rim.device.api.ui.TouchEvent(260,85)));expect("seek:168000000");
-            check(view.onMenu(0));check(view.onClose());
+            check(bar.touchEvent(new TouchEvent(588,46)));expect("seek:168000000");
+            check(view.onMenu(0) && app.menus==1);view.menuVisible(true);view.menuVisible(false);
         }
         check(view.keyChar(' ',0,0));expect("start");
+        if(!reject){
+            view.menuVisible(true);expect("stop");view.menuVisible(false);expect("start");
+        }
         if(reject){
             check(javax.microedition.rms.RecordStore.watchData==null);
             listener.playerUpdate(engine,PlayerListener.END_OF_MEDIA,null);
@@ -132,30 +138,58 @@ public final class PlaybackTest implements InvocationHandler {
         BiliBerry app=new BiliBerry();Playback view=new Playback(app,2,false,v);
         PlayerBar bar=new PlayerBar(app,view,v);
         net.rim.device.api.ui.Graphics g=new net.rim.device.api.ui.Graphics();
-        bar.tick(1000,500,60,false);bar.paint(g);
+        VideoSurface surface=new VideoSurface(new Field(),bar);
+        java.lang.reflect.Field f=Playback.class.getDeclaredField("surface");
+        f.setAccessible(true);f.set(view,surface);
+        bar.tick(1000,500,false);bar.paint(g);
         check(FeedTask.last==null && bar.key('D'));
         FeedTask one=FeedTask.last;check(one.page.page==1 && one.page.items.length==120);
-        one.finish("第一条",1);bar.tick(1500,500,50,false);bar.overlay(g);
-        check(g.draws==2 && g.opacity==153 && g.alpha==255 && g.y<90);
-        int x=g.x;bar.tick(2500,550,49,false);bar.overlay(g);check(g.x<x);
-        x=g.x;bar.tick(2500,550,80,true);bar.overlay(g);check(g.x==x);
-        bar.key('m');bar.key('j');bar.key('N');bar.paint(g);
-        bar.overlay(g);check(g.opacity==204 && g.y==61 && g.alpha==255);
-        bar.key('j');bar.key('N');bar.key('j');bar.key('B');bar.key('j');bar.key('B');
-        check(bar.back());PlayerPrefs saved=new PlayerPrefs();
+        one.finish("第一条",1);
+        check(app.playerPrefs.mode()==2 && surface.children.size()==1);
+        check(bar.touchEvent(new TouchEvent(392,84)) && app.playerPrefs.mode()==1);
+        check(surface.children.size()==2 && FeedTask.last==one);
+        ComponentCanvas layer=(ComponentCanvas)surface.children.get(1);
+        check(layer.getWidth()==640 && layer.getHeight()==90 && layer.children.size()==1);
+        layer.children.get(0).render(g,640,90);
+        check(g.draws==2 && g.opacity==153 && g.alpha==255 && g.x==20);
+        f=PlayerBar.class.getDeclaredField("text");f.setAccessible(true);
+        Object live=f.get(bar);
+        f=LiveText.class.getDeclaredField("previewUntil");f.setAccessible(true);f.setLong(live,0L);
+        bar.tick(1500,500,false);bar.overlay(g);
+        check(g.draws==4 && g.opacity==153 && g.alpha==255 && g.y<90 && layer.redraws>0);
+        int x=g.x;bar.tick(2500,550,false);bar.overlay(g);check(g.x<x);
+        x=g.x;bar.tick(2500,550,true);bar.overlay(g);check(g.x==x);
+        check(bar.touchEvent(new TouchEvent(481,85)) && app.menus==1);
+        PlayerPrefs prefs=app.playerPrefs;
+        prefs.change(2,1);prefs.change(3,1);prefs.change(4,-1);prefs.change(5,-1);
+        check(prefs.save());bar.apply();
+        check(surface.children.size()==2 && surface.children.get(1)!=layer && surface.children.get(1).getHeight()==180);
+        PlayerPrefs saved=new PlayerPrefs();
         check(saved.mode()==1 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
-        bar.tick(361000,550,40,false);FeedTask two=FeedTask.last;check(two.page.page==2);
-        bar.tick(725000,630,30,false);FeedTask three=FeedTask.last;check(three.page.page==3 && two.cancelled);
+        f.setLong(live,0L);bar.tick(2500,550,true);bar.overlay(g);check(g.opacity==204 && g.alpha==255);
+        bar.tick(361000,550,false);FeedTask two=FeedTask.last;check(two.page.page==2);
+        bar.tick(725000,630,false);FeedTask three=FeedTask.last;check(three.page.page==3 && two.cancelled);
         two.finish("stale",725);check(!bar.moving());
         three.finish("新的",725);check(bar.moving());
-        bar.key('d');check(!bar.moving() && new PlayerPrefs().mode()==2);
+        check(bar.touchEvent(new TouchEvent(226,83)) && surface.children.size()==1 && !bar.moving());
+        saved=new PlayerPrefs();check(!saved.enabled() && saved.onVideo());
         int old=g.draws;bar.overlay(g);check(old==g.draws);
-        bar.tick(9000,10,11,false);FeedTask reload=FeedTask.last;
+        bar.key('p');check(!new PlayerPrefs().onVideo() && !prefs.enabled() && FeedTask.last==three);
+        bar.key('p');bar.key('d');check(surface.children.size()==2 && prefs.mode()==1);
+        bar.key('P');check(surface.children.size()==1 && prefs.mode()==2);
+        ComponentCanvas.fail=true;bar.key('P');ComponentCanvas.fail=false;
+        check(prefs.mode()==2 && surface.children.size()==1 && new PlayerPrefs().mode()==2);
+        bar.tick(9000,10,false);FeedTask reload=FeedTask.last;
         bar.key('d');check(reload.cancelled && new PlayerPrefs().mode()==0);
         bar.key('d');FeedTask last=FeedTask.last;bar.close();check(last.cancelled);
         last.finish("late",9);check(!bar.moving());
-        javax.microedition.rms.RecordStore.playerData=null;
-        System.out.println("PASS / progress, touch seek, overlay alpha, paused text, preferences, segments and late callbacks");
+        for(int i=0;i<=2;i++){
+            RecordStore.playerData=new byte[]{(byte)i,1,0,1,2};
+            saved=new PlayerPrefs();
+            check(saved.mode()==i && saved.onVideo()==(i==1) && saved.alpha()==153 && saved.period()==10000);
+        }
+        RecordStore.playerData=null;
+        System.out.println("PASS / playback toggles, canvas, fallback, pause, alpha, migration, segments and late callbacks");
     }
     public static void main(String[] args) throws Exception {
         for(int m=0;m<2;m++) {
@@ -170,6 +204,6 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
         controls();
-        System.out.println("PASS / 14 playback scenarios / 52 pauses / resume, seek, denied seek, completion and cancel");
+        System.out.println("PASS / 14 playback scenarios / 53 pauses / resume, seek, denied seek, completion and cancel");
     }
 }

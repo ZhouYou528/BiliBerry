@@ -19,7 +19,13 @@ final class VideoEntry extends MainScreen {
         getMainManager().setBackground(BackgroundFactory.createSolidBackground(Pink.BASE));
         add(label(search?"搜索视频":"输入 BV 号",28,Pink.MAIN));
         if(!search)add(label("请输入完整的 12 位编号，注意英文大小写。",20,Pink.BASE));
-        input=new EditField("","",search?48:12,TextField.NO_NEWLINE|TextField.NO_LEARNING|(search?0:TextField.NO_COMPLEX_INPUT));
+        input=new EditField("","",search?48:12,TextField.NO_NEWLINE|TextField.NO_LEARNING|(search?0:TextField.NO_COMPLEX_INPUT)){
+            protected boolean keyChar(char c,int flags,int time){
+                if(c==10 || c==13)return confirm();
+                return super.keyChar(c,flags,time);
+            }
+            protected boolean navigationClick(int status,int time){return confirm();}
+        };
         input.setFont(Font.getDefault().derive(Font.BOLD,search?22:30));
         input.setBackground(BackgroundFactory.createSolidBackground(Pink.WHITE));
         input.setPadding(10,20,10,20);input.setMargin(8,22,8,22);add(input);
@@ -29,12 +35,12 @@ final class VideoEntry extends MainScreen {
             input.setChangeListener(suggestions);
             add(suggestions);
         }else add(tip);
-        keys=label(search?EDIT_KEYS:"回车 查看详情      Back 返回",18,Pink.FOCUS);
+        keys=label(search?EDIT_KEYS:"回车 / 中键 查看详情      Back 返回",18,Pink.FOCUS);
         setStatus(keys);
     }
-    private static final String EDIT_KEYS="回车 搜索    黑莓键 选建议    Back 返回";
+    private static final String EDIT_KEYS="回车 / 中键 搜索    黑莓键 选建议    Back 返回";
     void focused(boolean list){
-        if(keys!=null)keys.setText(list?"J 下   K 上   P / 空格 翻页   回车 选择   Back 编辑":EDIT_KEYS);
+        if(keys!=null)keys.setText(list?"J 下  K 上  P / 空格 翻页  回车 / 中键 选择  Back 编辑":EDIT_KEYS);
     }
     public boolean onMenu(int instance){
         if(search && suggestions.rows()>0){
@@ -70,18 +76,22 @@ final class VideoEntry extends MainScreen {
         if(id==null){tip.setText("编号应为 BV 加 10 位英文字母或数字");return;}
         submitted=true;app.popScreen(this);app.invokeLater(new Runnable(){public void run(){app.network(false,id);}});
     }
+    private boolean confirm(){
+        if(submitted || app.getActiveScreen()!=this)return true;
+        if(search && suggestions.isFocus()){suggestions.choose();return true;}
+        String query=input.getText().trim();
+        if(search && query.length()==0 && suggestions.rows()>0)suggestions.setFocus();
+        else submit(query);
+        return true;
+    }
+    protected boolean navigationClick(int status,int time){return confirm();}
     protected boolean keyChar(char c,int flags,int time){
         if(search && suggestions.isFocus()){
             char k=Character.toLowerCase(c);
             if(k=='j'||k=='k'){suggestions.move(k=='j'?1:-1);return true;}
             if(c==' '||k=='p'){suggestions.move(c==' '?5:-5);return true;}
         }
-        if(c==10||c==13){
-            if(search && suggestions.isFocus())suggestions.choose();
-            else if(search && input.getText().trim().length()==0 && suggestions.rows()>0)suggestions.setFocus();
-            else submit(input.getText().trim());
-            return true;
-        }
+        if(c==10 || c==13)return confirm();
         return super.keyChar(c,flags,time);
     }
     protected boolean onSavePrompt(){return true;}
@@ -106,7 +116,7 @@ final class Suggestions extends BerryField implements FieldChangeListener {
         count=SearchBook.suggest(q,page,values);
         selected=top=0;
         title=history?"最近搜索   ·   仅在本机保存":q.length()==0?"试试这些关键词或 BV 号":
-            count>0?"搜索建议":"按回车搜索";
+            count>0?"搜索建议":"按回车或中键搜索";
         invalidate();
     }
     public void fieldChanged(Field f,int context){refresh();}

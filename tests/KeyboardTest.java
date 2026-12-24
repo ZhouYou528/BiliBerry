@@ -65,7 +65,19 @@ public final class KeyboardTest {
         ok(app.getActiveScreen()==app.home && app.home.catalog().count==20 && app.home.catalog().mode==Catalog.SEARCH);
         ok(LogBook.text.contains("SEARCH UI screen 1 / 20 items") && !LogBook.text.contains("BlackBerry"));
         app.home.onObscured();s=app.entry=new VideoEntry(app,true,null);
-        s.submit("黑莓");ok(app.job.page.query.equals("黑莓"));
+        input=(EditField)read(s,"input");input.setText("黑莓");
+        ok(s.navigationClick(0,0) && app.job.page.query.equals("黑莓") && app.entry==null);
+        FeedTask only=app.job;ok(s.keyChar('\r',0,0) && app.job==only);
+        app.home.onObscured();s=app.entry=new VideoEntry(app,true,null);
+        input=(EditField)read(s,"input");input.setText("中键");
+        java.lang.reflect.Method click=input.getClass().getDeclaredMethod("navigationClick",int.class,int.class);
+        click.setAccessible(true);click.invoke(input,0,0);
+        ok(app.entry==null && app.job.page.query.equals("中键"));
+        app.home.onObscured();s=app.entry=new VideoEntry(app,true,null);
+        input=(EditField)read(s,"input");input.setText("视频");
+        java.lang.reflect.Method enter=input.getClass().getDeclaredMethod("keyChar",char.class,int.class,int.class);
+        enter.setAccessible(true);enter.invoke(input,'\n',0,0);
+        ok(app.entry==null && app.job.page.query.equals("视频"));
         app.job.complete("{\"result\":[]}");ok(app.home.catalog().count==0 && app.home.catalog().mode==Catalog.SEARCH);
     }
     static void parts(BiliBerry app)throws Exception{
@@ -194,6 +206,13 @@ public final class KeyboardTest {
     public static void main(String[] args)throws Exception{
         BiliBerry app=new BiliBerry();
         list(app);entry(app);parts(app);social();ota(app);GridTest.run();
+        BiliBerry settings=new BiliBerry();
+        press(settings.home,"md");PlayerMenu menu=settings.menu;
+        ok(menu!=null);
+        for(char k:"njnjbjb".toCharArray())ok(menu.keyChar(k,0,0));
+        ok(menu.onClose() && settings.menu==null);
+        PlayerPrefs saved=new PlayerPrefs();
+        ok(saved.mode()==0 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
         System.out.println("PASS / "+checks+" keyboard and JAD handoff checks");
     }
 }

@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.9.4";
+    static final String VERSION = "0.9.5";
     Account account;
     private RestoreLogin restore;
     private boolean resumeLogin,expiryScheduled;
@@ -50,6 +50,27 @@ public final class BiliBerry extends UiApplication {
     private UpdateScreen updatePage;
     private Ota offer;
     private Playback active;
+    final PlayerPrefs playerPrefs=new PlayerPrefs();
+    private PlayerMenu playerMenu;
+    void playerSettings(){
+        if(background || playerMenu!=null)return;
+        if(active==null?getActiveScreen()!=home:getActiveScreen()!=active)return;
+        playerMenu=new PlayerMenu(this,playerPrefs);
+        if(active!=null)active.menuVisible(true);
+        try{pushScreen(playerMenu);}
+        catch(RuntimeException failed){
+            playerMenu=null;
+            if(active!=null)active.menuVisible(false);
+            LogBook.note("PLAYER menu unavailable");
+        }
+    }
+    void closePlayerMenu(PlayerMenu menu){
+        if(menu!=playerMenu || getActiveScreen()!=menu)return;
+        boolean saved=playerPrefs.save();
+        playerMenu=null;popScreen(menu);
+        if(active!=null)active.menuVisible(false);
+        if(!saved)home.setResult(0,"提示","弹幕设置仅本次生效");
+    }
     private NetScreen origin;
 
     public static void main(String[] args) {
@@ -247,6 +268,7 @@ public final class BiliBerry extends UiApplication {
 
     void finished(Playback screen, String state, String detail) {
         if (screen != active) return;
+        if(playerMenu!=null)closePlayerMenu(playerMenu);
         dismiss(screen);
         active = null;
         NetScreen from=origin;origin=null;

@@ -18,7 +18,9 @@ final class LiveText implements FeedTarget {
     private long clock;
     private Font font;
     private boolean drawn,preview;
-    private int dirtyHeight;
+    private int mode;
+    private long previewUntil;
+    private boolean configured;
     private final int[] lanes=new int[5];
     private final byte[] track=new byte[120];
     private final int[] widths=new int[120];
@@ -31,10 +33,16 @@ final class LiveText implements FeedTarget {
         if(job!=null){job.cancel();job=null;}
         segment=null;number=0;message="";
     }
-    void close(){cancel();moving=drawn=false;}
+    void close(){cancel();moving=drawn=preview=false;screen.setOverlay(0);}
     boolean moving(){return moving;}
     void configure(){
-        if(prefs.mode()==0)cancel();
+        configured=true;
+        mode=prefs.mode();
+        if(!screen.setOverlay(mode==1?prefs.height():0) && mode==1){
+            mode=2;prefs.change(1,1);bar.notifyUser("画面叠加不可用，已改用底栏");
+        }
+        if(mode==0)cancel();
+        previewUntil=mode==1?System.currentTimeMillis()+2200L:0;
         font=null;arrange();
         update(clock);
     }
@@ -60,7 +68,7 @@ final class LiveText implements FeedTarget {
     }
     private int rows(){return Math.min(lanes.length,prefs.height()/(prefs.font()+9));}
     private void arrange(){
-        if(prefs.mode()!=1)return;
+        if(mode!=1)return;
         font=Font.getDefault().derive(Font.BOLD,prefs.font());
         if(segment==null)return;
         int count=rows(),lane=0;
@@ -77,7 +85,7 @@ final class LiveText implements FeedTarget {
     }
     String caption(){
         if(message.length()>0)return message;
-        if(prefs.mode()==2 && segment!=null){
+        if(mode==2 && segment!=null){
             for(int i=segment.count-1;i>=0;i--){
                 Item item=segment.items[i];
                 long age=clock-item.second*1000L;
@@ -87,50 +95,39 @@ final class LiveText implements FeedTarget {
         return "";
     }
     void advance(long ms){
-        if(ms!=clock || (number==0 && prefs.mode()!=0))update(ms);
-    }
-    void preview(boolean value){
-        preview=value;moving=drawn && !preview;
-        if(prefs.mode()==1){
-            if(font==null)arrange();
-            dirtyHeight=Math.max(dirtyHeight,prefs.height());
-            screen.invalidate(0,0,640,dirtyHeight);
-        }
+        if(!configured){clock=ms;configure();return;}
+        if(ms!=clock || (preview && System.currentTimeMillis()>=previewUntil))update(ms);
     }
     private void update(long ms){
         clock=ms;
-        if(prefs.mode()!=0){
+        if(mode!=0){
             int n=1+(int)(ms/360000L);
             if(n!=number)fetch(n);
         }
         boolean visible=false;
-        if(prefs.mode()==1 && segment!=null){
+        if(mode==1 && segment!=null){
             for(int i=0;i<segment.count;i++){
                 long age=ms-segment.items[i].second*1000L;
                 if(age<0)break;
                 if(track[i]>=0 && age<prefs.period()){visible=true;break;}
             }
         }
+        boolean before=preview;
+        preview=mode==1 && System.currentTimeMillis()<previewUntil;
         moving=visible && !preview;
-        boolean sample=preview && prefs.mode()==1;
-        if(visible || drawn || sample || dirtyHeight!=0){
-            int height=visible || sample?prefs.height():0;
-            screen.invalidate(0,0,640,Math.max(height,dirtyHeight));
-            dirtyHeight=height;
-        }
+        if(before!=preview || !preview && (visible || drawn))screen.redrawOverlay();
         drawn=visible;
     }
     void paint(Graphics g){
-        if((!drawn && !preview) || font==null || prefs.mode()!=1)return;
+        if((!drawn && !preview) || font==null || mode!=1)return;
         int alpha=g.getGlobalAlpha();
         try{
             g.setFont(font);g.setGlobalAlpha(prefs.alpha());
             int height=prefs.height(),count=rows();
             if(preview){
-                int y=height-prefs.font()-8;
-                g.setColor(0xFF84AC);g.fillRect(2,0,4,height);
-                g.setColor(0x101018);g.drawText("弹幕预览",22,y+2,DrawStyle.ELLIPSIS,200);
-                g.setColor(0xFFFFFF);g.drawText("弹幕预览",20,y,DrawStyle.ELLIPSIS,200);
+                int y=12;
+                g.setColor(0x101018);g.drawText("画面弹幕已开启",22,y+2,DrawStyle.ELLIPSIS,200);
+                g.setColor(0xFFFFFF);g.drawText("画面弹幕已开启",20,y,DrawStyle.ELLIPSIS,200);
                 return;
             }
             if(segment==null)return;

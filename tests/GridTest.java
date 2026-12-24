@@ -110,7 +110,7 @@ final class GridTest {
         ok(value(h,"top")==4 && value(h,"selected")==6);
         touch(h,320,81);ok(new FeedLayout().style()==1);
         touch(h,602,30);ok("search".equals(app.opened));
-        touch(h,62,30);touch(h,240,310);touch(h,260,390);
+        touch(h,62,30);touch(h,240,295);touch(h,260,390);
         ok(new FeedLayout().style()==3 && app.covers.capacity()==9 && app.job.paths.length==10);
         for(int i=0;i<9;i++)panel.cover(app.job,h.catalog().items[i].picture,new Bitmap(128,72));
         panel.paint(new Graphics());ok(app.covers.count()==9);

@@ -8,9 +8,9 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private final String aid;
     final boolean danmaku,comments,child,picker,related;
     private final int scope;
-    private static final String[] MAIN={"稍后再看","账号","搜索视频","观看历史","检查更新","首页布局   ›","高级选项   ›","退出应用"};
+    private static final String[] MAIN={"稍后再看","账号","搜索视频","观看历史","检查更新","首页布局   ›","高级选项   ›","弹幕样式   ›","退出应用"};
     private static final String[] ADVANCED={"运行日志","离线自检","联网测试","本地样片 A","本地样片 B","原生窗口测试","安装检测"};
-    private static final String MAIN_KEYS="oisyula",ADVANCED_KEYS="ltwabni";
+    private static final String MAIN_KEYS="oisyulad",ADVANCED_KEYS="ltwabni";
     private boolean advanced,layouts;
     private final FeedLayout layout;
     private GridView grid;
@@ -321,6 +321,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             if(layouts){applyLayout(option);return;}
             if(option==5){layouts=true;option=layout.style();invalidate();return;}
             if(option==6){advanced=true;option=0;invalidate();return;}
+            if(option==7){app.playerSettings();return;}
             menuOpen=false;invalidate();
             if(option==0)tab(Catalog.LATER);
             else if(option==1)login();
@@ -641,7 +642,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         text(g,keys,22,460,w-37,badge,MUTED);
     }
     private String[] menuItems(){return layouts?FeedLayout.LABEL:advanced?ADVANCED:MAIN;}
-    private int menuHeight(){return layouts?90:advanced?50:45;}
+    private int menuHeight(){return layouts?90:advanced?50:40;}
     private void paintMenu(Graphics g){
         int w=getWidth(),height=menuHeight();
         String[] options=menuItems();

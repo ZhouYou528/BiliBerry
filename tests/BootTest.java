@@ -19,6 +19,11 @@ final class BootTest {
         ok(app.restoring() && app.account==null && FeedTask.last==null);
         app.process();
         ok(app.account.remembered && FeedTask.last.page.mode==Catalog.RECOMMEND);
+        KeyboardTest.press(h,"md");ok(app.getActiveScreen() instanceof PlayerMenu);
+        PlayerMenu menu=(PlayerMenu)app.getActiveScreen();
+        menu.keyChar('N',0,0);menu.onClose();
+        ok(app.getActiveScreen()==h && new PlayerPrefs().alpha()==204);
+        h.onClose();
         app.search();
         VideoEntry editor=(VideoEntry)app.getActiveScreen();
         ((EditField)KeyboardTest.read(editor,"input")).setText("黑莓");

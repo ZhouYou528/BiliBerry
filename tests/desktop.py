@@ -5,14 +5,35 @@ def compile_test(folder, javac, api, root, call):
     import os
     api=os.pathsep.join(map(str,[root/"build/client.jar",api]))
     classes={
-        'net.rim.device.api.ui.decor.BackgroundFactory':'public class BackgroundFactory { public static Object createSolidBackground(int color){return null;} }',
+        'net.rim.device.api.ui.decor.BackgroundFactory':'public class BackgroundFactory { public static Object createSolidTransparentBackground(int color,int alpha){return null;} public static Object createSolidBackground(int color){return null;} }',
         'net.rim.device.api.ui.component.Menu':'public class Menu {}',
         'javax.microedition.rms.RecordStore':RMS,
         'app.biliberry.Pink':'final class Pink { static final int FOCUS=0xFFDFE9; static void menu(Object m){} }',
         "javax.microedition.media.MediaException":"public class MediaException extends Exception {}",
         'net.rim.device.api.system.Display':'public class Display { public static int getWidth(){return 640;} }',
         'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32; public static int key(int c){return c;} }',
-        'net.rim.device.api.ui.Field':'public class Field {}',
+        'net.rim.device.api.ui.Field':'''public class Field {
+            public static final long NON_FOCUSABLE=0;
+            private int width,height;
+            public Field(){} public Field(long flags){}
+            public void setBackground(Object b){}
+            protected void setExtent(int w,int h){width=w;height=h;}
+            public int getWidth(){return width;} public int getHeight(){return height;}
+            protected void layout(int w,int h){setExtent(w,h);} protected void paint(Graphics g){}
+            public void render(Graphics g,int w,int h){layout(w,h);paint(g);}
+        }''',
+        'net.rim.device.api.ui.Manager':'''public class Manager extends Field {
+            public static final long NO_VERTICAL_SCROLL=1,NO_HORIZONTAL_SCROLL=2;
+            public java.util.ArrayList<Field> children=new java.util.ArrayList<Field>();
+            public void add(Field f,int x,int y){if(x!=0||y!=0)throw new AssertionError();children.add(f);}
+            public void delete(Field f){if(!children.remove(f))throw new AssertionError();}
+            public int redraws; public void invalidate(){redraws++;}
+        }''',
+        'net.rim.device.api.ui.container.AbsoluteFieldManager':'public class AbsoluteFieldManager extends net.rim.device.api.ui.Manager {}',
+        'net.rim.device.api.ui.container.ComponentCanvas':'''public class ComponentCanvas extends AbsoluteFieldManager {
+            public static boolean fail;
+            public ComponentCanvas(int w,int h){if(fail)throw new IllegalStateException();setExtent(w,h);}
+        }''',
         'net.rim.device.api.system.Bitmap':'public class Bitmap {}',
         'net.rim.device.api.ui.TouchEvent':'''public class TouchEvent {
             public static final int CLICK=1; private int x,y; public TouchEvent(int x,int y){this.x=x;this.y=y;}
@@ -29,7 +50,7 @@ def compile_test(folder, javac, api, root, call):
         'app.biliberry.BerryField':'''import net.rim.device.api.ui.*;
         class BerryField extends Field {
             Font key=Font.getDefault();
-            void setExtent(int w,int h){} void invalidate(){}
+            protected void setExtent(int w,int h){} void invalidate(){}
             void text(Object... a){} void right(Object... a){} void rect(Object... a){}
             protected boolean touchEvent(TouchEvent e){return false;}
         }''',
@@ -97,6 +118,8 @@ def compile_test(folder, javac, api, root, call):
             void release(){}
         }''',
         'app.biliberry.BiliBerry':'''final class BiliBerry {
+            final PlayerPrefs playerPrefs=new PlayerPrefs();
+            int menus; void playerSettings(){menus++;}
             int uiTasks;
             String result;
             void invokeAndWait(Runnable r){ uiTasks++;r.run(); }
@@ -114,7 +137,7 @@ def compile_test(folder, javac, api, root, call):
         sources.append(path)
     call(javac,'-encoding','UTF-8','-classpath',api,'-d',folder,*sources,
          root/'src/app/biliberry/LogBook.java',root/'src/app/biliberry/Playback.java',root/'src/app/biliberry/Fixture.java',
-         root/'src/app/biliberry/PlayerBar.java',root/'src/app/biliberry/LiveText.java',root/'src/app/biliberry/PlayerPrefs.java',
+         root/'src/app/biliberry/VideoSurface.java',root/'src/app/biliberry/PlayerBar.java',root/'src/app/biliberry/LiveText.java',root/'src/app/biliberry/PlayerPrefs.java',
          root/'tests/PlaybackTest.java')
 
 RMS='''public class RecordStore {

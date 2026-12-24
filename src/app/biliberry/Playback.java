@@ -9,7 +9,6 @@ import net.rim.device.api.media.control.AdvancedVideoControl;
 import net.rim.device.api.system.Display;
 import net.rim.device.api.ui.Field;
 import net.rim.device.api.ui.Font;
-import net.rim.device.api.ui.Graphics;
 import net.rim.device.api.ui.Keypad;
 import net.rim.device.api.ui.component.LabelField;
 import net.rim.device.api.ui.component.Menu;
@@ -29,6 +28,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile MediaConnection media;
     private volatile boolean displaying;
     private PlayerBar bar;
+    private VideoSurface surface;
+    private volatile boolean menuOpen;
     private volatile boolean queued,buffering;
     private int seekTo=-1;
     private long nextUpdate,pausedAt=-1;
@@ -89,9 +90,15 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         if(connection!=null)connection.cancel();
         if(source!=null)source.disconnect();
     }
-    protected void paint(Graphics g){
-        super.paint(g);
-        if(bar!=null && !cancelled)bar.overlay(g);
+    boolean setOverlay(int height){
+        return surface!=null && surface.overlay(height);
+    }
+    void redrawOverlay(){if(surface!=null)surface.redraw();}
+    void menuVisible(boolean open){
+        synchronized(gate){menuOpen=open;gate.notifyAll();}
+        if(bar==null || cancelled || !displaying)return;
+        if(open)setOverlay(0);
+        else bar.apply();
     }
     public boolean onMenu(int instance){
         if(bar!=null)return bar.key('m');
@@ -124,7 +131,6 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         return super.keyRepeat(code,time);
     }
     public boolean onClose() {
-        if(bar!=null && bar.back())return true;
         cancel();
         app.dismiss(this);
         return true;
@@ -146,7 +152,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                     Field video = (Field)vc.initDisplayMode(displayMode,
                                                            "net.rim.device.api.ui.Field");
                     if (video==null) throw new IllegalStateException("no video field");
-                    add(video);
+                    if(bar==null)add(video);
+                    else{
+                        surface=new VideoSurface(video,bar);
+                        add(surface);
+                    }
                     int w=Math.min(Display.getWidth(),640);
                     try { vc.setDisplaySize(w,w*9/16); } catch (Exception e) { LogBook.failure(route+" SIZE",e); }
                     vc.setVisible(true);
@@ -223,11 +233,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             lastSecond=(int)(pausedAt/1000L);
         }
         final long ms=pausedAt;
-        final int buffer=remote.stream.buffered(),ahead=remote.stream.ahead();
+        final int buffer=remote.stream.buffered();
         queued=true;
         app.invokeLater(new Runnable(){
             public void run(){
-                try{if(!cancelled && displaying){bar.buffering(buffering);bar.tick(ms,buffer,ahead,pause);}}
+                try{if(!cancelled && displaying && !menuOpen){bar.buffering(buffering);bar.tick(ms,buffer,pause);}}
                 finally{queued=false;}
             }
         });
@@ -240,12 +250,12 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         for (;;) {
             boolean next;int jump,to;
             synchronized(gate) {
-                if (!cancelled && !ended && asyncError==null && wantPause==paused && seekBy==0 && seekTo<0)
+                if (!cancelled && !ended && asyncError==null && (wantPause || menuOpen)==paused && seekBy==0 && seekTo<0)
                     gate.wait(bar!=null && bar.moving() && !paused?100:250);
                 if (cancelled) return;
                 if (asyncError!=null) throw new Exception(asyncError);
                 if (ended) return;
-                next=wantPause;jump=seekBy;seekBy=0;to=seekTo;seekTo=-1;
+                next=wantPause || menuOpen;jump=seekBy;seekBy=0;to=seekTo;seekTo=-1;
             }
             long now=System.currentTimeMillis();
             if (!paused) budget-=Math.max(0L,now-previous);

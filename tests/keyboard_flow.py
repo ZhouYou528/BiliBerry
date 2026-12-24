@@ -13,6 +13,7 @@ def bindings(classes,ui):
         }
         public boolean isFocus(){return this==focus;}
         protected void onFocus(int direction){} protected void onUnfocus(){}
+        protected boolean keyChar(char c,int flags,int time){return false;}
         protected boolean touchEvent(TouchEvent e){return false;}
         public void setFont(Font font){} public void setBackground(Object o){}
         public void setPadding(int... n){} public void setMargin(int... n){}
