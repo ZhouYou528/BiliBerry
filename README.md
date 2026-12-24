@@ -8,7 +8,7 @@
 
 ## 安装与更新
 
-1. 在 [Releases](https://github.com/ZhouYou528/BiliBerry/releases/latest) 的 **Assets** 下载 `BiliBerry-版本号-9900.zip`。**从 0.9.7 或更早版本升级，需要手动安装一次**，以切换到新的更新地址。
+1. 在 [Releases](https://github.com/ZhouYou528/BiliBerry/releases/latest) 的 **Assets** 下载文件名以 `BiliBerry-` 开头的 ZIP 安装包。**从 0.9.7 或更早版本升级，需要手动安装一次**，以切换到新的更新地址。
 2. 解压并把整个文件夹复制到手机。保留同一目录下的 `BiliBerry.jad` 和全部 `.cod` 文件，用文件管理器打开 `BiliBerry.jad`，按系统提示完成安装。
 3. 检查手机日期、时间和时区，连上 Wi-Fi。首次打开可直接浏览热门视频。
 

@@ -26,7 +26,8 @@ assert all((target/name).read_bytes()==data for name,data in files.items())
 print(target.resolve())
 
 if '--zip' in sys.argv:
-    archive=build/(target.name+'-9900.zip')
+    suffix='-9900' if VERS.startswith('0.') else ''
+    archive=build/f'{target.name}{suffix}.zip'
     with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as bundle:
         for name in sorted(files):
             bundle.write(target/name,target.name+'/'+name)

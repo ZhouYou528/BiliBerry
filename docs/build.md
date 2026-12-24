@@ -8,7 +8,7 @@ python3 tools/test.py
 python3 tools/release.py --zip
 ```
 
-构建结果保存在 `build/`。手机安装目录在 `build/install/`，发行附件为 `build/BiliBerry-版本号-9900.zip`。发布前检查每个 COD 的文件名、长度和 JAD 中的摘要。
+构建结果保存在 `build/`，手机安装目录在 `build/install/`。从 1.0.0 起，发行附件命名为 `BiliBerry-版本号.zip`，例如 `BiliBerry-1.0.0.zip`。0.x 版本保留 `-9900` 后缀。发布前检查每个 COD 的文件名、长度和 JAD 中的摘要。
 
 | 可选联网测试 | 验证内容 |
 | --- | --- |
