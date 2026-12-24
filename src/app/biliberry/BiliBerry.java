@@ -12,11 +12,14 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.6.0";
+    static final String VERSION = "0.6.1";
     Account account;
     final CoverCache covers=new CoverCache();
     boolean background;
     private Home home;
+    private OtaJob updater;
+    private UpdateScreen updatePage;
+    private Ota offer;
     private Playback active;
     private NetScreen origin;
 
@@ -32,6 +35,45 @@ public final class BiliBerry extends UiApplication {
         home = new Home(this);
         pushScreen(home);
         home.start();
+        invokeLater(new Runnable(){
+            public void run(){
+                if(!background && getActiveScreen()==home && updater==null && offer==null)startUpdate(null);
+            }
+        },6000L,false);
+    }
+    void updates(){
+        if(getActiveScreen()!=home || active!=null || updatePage!=null)return;
+        updatePage=new UpdateScreen(this);pushScreen(updatePage);
+        if(updater!=null)updatePage.progress(-1);
+        else if(offer!=null)updatePage.show(offer,null,null);
+        else updatePage.run(false);
+    }
+    void startUpdate(Ota download){
+        if(updater!=null)return;
+        updater=new OtaJob(this,download);
+        try{new Thread(updater).start();}
+        catch(Throwable e){otaDone(updater,null,null,"启动失败");}
+    }
+    void otaProgress(OtaJob source,int index){
+        if(source==updater && updatePage!=null)updatePage.progress(index);
+    }
+    void otaDone(OtaJob source,Ota info,OtaFiles files,String error){
+        if(source!=updater)return;
+        updater=null;
+        if(info!=null){
+            try{offer=info.newer(VERSION)?info:null;}catch(java.io.IOException e){offer=null;}
+            home.offer(offer==null?"":offer.version);
+        }
+        if(updatePage!=null)updatePage.show(info,files,error);
+    }
+    void closeUpdate(){
+        stopUpdate();updatePage=null;
+    }
+    private void stopUpdate(){
+        if(updater!=null){
+            updater.cancel();updater=null;
+            if(updatePage!=null)updatePage.show(null,null,"已暂停，按 R 重新检查");
+        }
     }
 
     void play(int mode, boolean nativeWindow) {
@@ -131,6 +173,7 @@ public final class BiliBerry extends UiApplication {
 
     public void deactivate() {
         background=true;
+        stopUpdate();
         super.deactivate();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).pauseCover();

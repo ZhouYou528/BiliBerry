@@ -7,8 +7,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private final Home screen;
     private final String aid;
     final boolean comments;
-    private final String[] options={"输入 BV 号","账号","本地播放 A","本地播放 B","原生窗口","离线自检","运行日志","退出应用"};
-    private final String[] shortcuts={"V","I","A","B","N","T","L",""};
+    private final String[] options={"输入 BV 号","账号","本地播放 A","本地播放 B","检查更新","离线自检","运行日志","退出应用"};
+    private final String[] shortcuts={"V","I","A","B","U","T","L",""};
     private static final String[] GUEST={"热门","搜索","历史","登录"};
     private static final String[] MEMBER={"推荐","动态","热门","收藏"};
     private static final int[] TABS={Catalog.RECOMMEND,Catalog.DYNAMIC,Catalog.HOT,Catalog.FOLDERS};
@@ -28,7 +28,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private FeedTask job;
     private long clearUntil;
     private boolean shown,menuOpen,reading;
-    private String notice="";
+    private String notice="",upgrade="";
+    void offer(String version){upgrade=version;invalidate();}
     private String[] lines;
     private int lineCount,lineTop;
     FeedPanel(BiliBerry a,Home h,String id){app=a;screen=h;aid=id;comments=id!=null;}
@@ -181,7 +182,12 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(n==7)screen.leave();
     }
     void choose(){
-        if(menuOpen){if(option==1)login();else tool(option);return;}
+        if(menuOpen){
+            if(option==1)login();
+            else if(option==4){menuOpen=false;invalidate();app.updates();}
+            else tool(option);
+            return;
+        }
         if(reading){back();return;}
         if(failed!=null){retry();return;}
         if(pending!=null || current==null || current.count==0)return;
@@ -238,7 +244,11 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 if(app.account==null && which==3)login();
                 else tab(app.account==null?which:TABS[which]);
             }
-        }else if(y>=441){if(failed!=null)retry();else next(x<320?-1:1);}
+        }else if(y>=441){
+            if(failed!=null)retry();
+            else if(upgrade.length()>0 && notice.length()==0)app.updates();
+            else next(x<320?-1:1);
+        }
         else if(failed!=null)retry();
         else if(pending==null && current!=null){
             int index=top+(y-111)/110;
@@ -405,6 +415,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             text(g,s,28,212,getWidth()-58,med,INK);text(g,t,28,256,getWidth()-58,small,MUTED);
         }else for(int i=0;i<3 && top+i<current.count;i++)row(g,top+i,111+110*i);
         hint(g,failed!=null?"R  重试      L  日志      Back  返回":notice.length()>0?notice:
+            upgrade.length()>0?"有新版本  "+upgrade+"     按 U 查看更新":
             comments?"回车  全文     P  上页     空格  下页     Back  返回":
             mode()==Catalog.RECOMMEND?"空格 换一批    P 上一批    D 动态    F 收藏    I 账号":
             mode()==Catalog.FOLDERS?"回车  打开收藏夹    P / 空格  翻页    Back  返回":

@@ -1,5 +1,11 @@
 # BiliBerry 更新日志
 
+## [0.6.1](https://github.com/ZhouYou528/BiliBerry/releases/tag/v0.6.1)
+
+- 首页自动提示新版，按 U 手动检查。按 D 下载到存储卡或手机内存，按 I 请求系统安装。
+- 通过独立的 HTTPS 连接读取公开版本清单和安装文件。逐个核对大小、SHA-256 和描述文件，支持复用已校验的完整文件。
+- 系统未处理安装请求时，可直接在文件管理器中打开下载目录下的 BiliBerry.jad。
+
 ## [0.6.0](https://github.com/ZhouYou528/BiliBerry/releases/tag/v0.6.0)
 
 - 新增扫码登录，支持刷新二维码、取消、查看和退出当前账号。完全关闭应用后需重新扫码。

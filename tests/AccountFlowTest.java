@@ -76,7 +76,7 @@ final class BiliBerry {
     void switchAccount(Account next){exitAccount();account=next;home.resetFeed();}
     void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
     boolean playerActive(){return false;}
-    void search(){}void logs(){}void play(int n,boolean b){}void enterVideo(){}
+    void updates(){}void search(){}void logs(){}void play(int n,boolean b){}void enterVideo(){}
     void network(boolean local){}void network(boolean local,String bv,String picture,String cid){opened=bv;}
 }
 final class FeedTask {

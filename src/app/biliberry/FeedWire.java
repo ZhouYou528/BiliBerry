@@ -203,6 +203,22 @@ final class FeedSocket implements Runnable {
             return new Reply(client.getInputStream()).visitor();
         }finally{drop();}
     }
+    // Updates have their own pinned origin. No account, visitor cookie or Referer.
+    byte[] updateFile(Ota update,int index)throws IOException{
+        if(!ApiTLS.UPDATES.equals(host) || image)throw new IOException("route");
+        String path=Ota.ROOT+(update==null?"latest.txt":update.path(index));
+        int limit=update==null?4096:update.size[index];
+        check();
+        if(client==null)open();
+        String request="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+
+            "\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n";
+        OutputStream out=client.getOutputStream();
+        out.write(request.getBytes("UTF-8"));out.flush();
+        Reply response=new Reply(client.getInputStream(),limit);
+        byte[] bytes=response.body();
+        if(!response.reusable())drop();
+        check();return bytes;
+    }
     byte[] get(String path)throws IOException{return get(path,null);}
     byte[] get(String path,String token)throws IOException{
         check();
