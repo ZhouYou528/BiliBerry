@@ -1,5 +1,10 @@
 # BiliBerry 更新日志
 
+## [0.6.2](https://github.com/ZhouYou528/BiliBerry/releases/tag/v0.6.2)
+
+- 菜单和检查更新页显示已安装的版本，便于升级后核对。
+- 下载时显示已复用的文件数，文件冲突时提示核对目录。退出应用时停止后台版本检查。
+
 ## [0.6.1](https://github.com/ZhouYou528/BiliBerry/releases/tag/v0.6.1)
 
 - 首页自动提示新版，按 U 手动检查。按 D 下载到存储卡或手机内存，按 I 请求系统安装。

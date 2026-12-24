@@ -16,11 +16,11 @@ final class UpdateScreen extends MainScreen {
         panel.info=update;panel.files=files;panel.error=error;
         panel.busy=false;panel.index=-1;panel.redraw();
     }
-    void progress(int index){panel.busy=true;panel.index=index;panel.redraw();}
+    void progress(int index,int count){panel.reused=count;panel.busy=true;panel.index=index;panel.redraw();}
     void run(boolean download){
         if(panel.busy || app.background)return;
         if(download && (!panel.newer() || panel.files!=null))return;
-        panel.busy=true;panel.error=null;panel.index=download?0:-1;
+        panel.busy=true;panel.reused=0;panel.error=null;panel.index=download?0:-1;
         panel.files=null;panel.redraw();app.startUpdate(download?panel.info:null);
     }
     void choose(){
@@ -61,7 +61,7 @@ final class UpdatePanel extends BerryField {
     OtaFiles files;
     String error;
     boolean busy;
-    int index=-1;
+    int index=-1,reused;
     UpdatePanel(UpdateScreen s){screen=s;}
     void redraw(){invalidate();}
     boolean newer(){
@@ -75,15 +75,15 @@ final class UpdatePanel extends BerryField {
     }
     protected void paint(Graphics g){
         int w=getWidth();head(g,"软件更新");
-        text(g,"当前版本   "+BiliBerry.VERSION,25,90,w-40,key,Pink.SECOND);
+        text(g,"已安装   v"+BiliBerry.VERSION,25,90,w-40,key,Pink.SECOND);
         right(g,"Wi-Fi",w-25,90,key,Pink.WINE);
         card(g,20,138,w-40,184,Pink.WHITE,Pink.LINE);
         boolean ready=files!=null,offer=newer();
         String title=busy?(index<0?"正在检查更新":"正在下载  "+(index+1)+" / "+info.size.length):
             ready?"安装文件已校验":error!=null?"更新未完成":offer?"发现新版本  "+info.version:"已是最新版本";
         text(g,title,41,159,w-78,med,Pink.INK);
-        String line=error!=null?error:ready?"在系统安装界面确认升级，可能需要重启":
-            busy && index>=0?info.name(index):offer?"安装包约 "+((info.bytes+1023)/1024)+" KiB，需文件写入权限":
+        String line=error!=null?error:ready?"校验通过  "+info.size.length+" 个文件     已复用  "+reused+" 个":
+            busy && index>=0?info.name(index)+"       已复用  "+reused+" 个":offer?"安装包约 "+((info.bytes+1023)/1024)+" KiB，需文件写入权限":
             "BiliBerry   ·   GitHub 更新站";
         text(g,line,41,210,w-78,small,Pink.WINE);
         if(busy && index>=0){

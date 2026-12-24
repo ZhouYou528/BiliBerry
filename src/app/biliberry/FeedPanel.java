@@ -385,7 +385,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         for(int i=0;i<options.length;i++){
             int y=74+i*44;
             if(i==option){g.setColor(WASH);g.fillRoundRect(14,y,w-28,43,14,14);}
-            String label=i==1?(app.account==null?"扫码登录":"账号   ·   "+app.account.name):options[i];
+            String label=i==4?"检查更新   ·   v"+BiliBerry.VERSION:i==1?(app.account==null?"扫码登录":"账号   ·   "+app.account.name):options[i];
             text(g,label,35,y+8,w-150,key,i==option?ROSE:INK);
             right(g,shortcuts[i],w-37,y+10,small,MUTED);
         }

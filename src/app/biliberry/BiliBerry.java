@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.6.1";
+    static final String VERSION = "0.6.2";
     Account account;
     final CoverCache covers=new CoverCache();
     boolean background;
@@ -44,7 +44,7 @@ public final class BiliBerry extends UiApplication {
     void updates(){
         if(getActiveScreen()!=home || active!=null || updatePage!=null)return;
         updatePage=new UpdateScreen(this);pushScreen(updatePage);
-        if(updater!=null)updatePage.progress(-1);
+        if(updater!=null)updatePage.progress(-1,0);
         else if(offer!=null)updatePage.show(offer,null,null);
         else updatePage.run(false);
     }
@@ -54,8 +54,8 @@ public final class BiliBerry extends UiApplication {
         try{new Thread(updater).start();}
         catch(Throwable e){otaDone(updater,null,null,"启动失败");}
     }
-    void otaProgress(OtaJob source,int index){
-        if(source==updater && updatePage!=null)updatePage.progress(index);
+    void otaProgress(OtaJob source,int index,int reused){
+        if(source==updater && updatePage!=null)updatePage.progress(index,reused);
     }
     void otaDone(OtaJob source,Ota info,OtaFiles files,String error){
         if(source!=updater)return;
@@ -102,6 +102,7 @@ public final class BiliBerry extends UiApplication {
         home.resetFeed();
     }
     void exitAccount(){
+        stopUpdate();
         if(account!=null)account.clear();
         account=null;covers.clear();
     }
