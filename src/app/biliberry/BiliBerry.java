@@ -12,7 +12,8 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.5.0";
+    static final String VERSION = "0.6.0";
+    Account account;
     final CoverCache covers=new CoverCache();
     boolean background;
     private Home home;
@@ -48,6 +49,20 @@ public final class BiliBerry extends UiApplication {
         }
     }
 
+    void login(){
+        if(active!=null || getActiveScreen()!=home)return;
+        LoginScreen screen=new LoginScreen(this);
+        pushScreen(screen);screen.start();
+    }
+    void switchAccount(Account next){
+        if(account!=null)account.clear();
+        covers.clear();account=next;
+        home.resetFeed();
+    }
+    void exitAccount(){
+        if(account!=null)account.clear();
+        account=null;covers.clear();
+    }
     void search(){
         if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true,home.catalog()));
     }
@@ -119,6 +134,7 @@ public final class BiliBerry extends UiApplication {
         super.deactivate();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).pauseCover();
+        if(getActiveScreen() instanceof LoginScreen)((LoginScreen)getActiveScreen()).hideCode();
         covers.clear();
         Playback current = active;
         if (current != null) current.cancel();

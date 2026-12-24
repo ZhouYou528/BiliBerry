@@ -34,6 +34,12 @@ final class FeedWire {
         use(ApiTLS.HOST);
         return value;
     }
+    void read(Catalog page,Account account)throws IOException{
+        if(!page.personal()){read(page);return;}
+        if(account==null)throw new IOException("API -101");
+        if(image)throw new IOException("host");
+        current.accountPage(account,page);
+    }
     void read(Catalog page)throws IOException{
         if(image)throw new IOException("host");
         String path=page.path();
@@ -146,6 +152,44 @@ final class FeedSocket implements Runnable {
     }
     StreamConnection dial()throws IOException{
         return (StreamConnection)Connector.open("socket://"+host+":443;deviceside=true;interface=wifi",Connector.READ_WRITE,true);
+    }
+    // Never reuse a signed-in connection for an image, media, search, or ticket request.
+    private InputStream accountRequest(String path,String session)throws IOException{
+        check();
+        if(image || !AuthData.printable(path) || (session!=null &&
+            (!ApiTLS.HOST.equals(host) || !AuthData.cookie(session))))throw new IOException("route");
+        open();
+        String header="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+
+            "\r\nAccept: application/json\r\nReferer: https://www.bilibili.com/\r\nAccept-Encoding: identity"+
+            (session==null?"":"\r\nCookie: SESSDATA="+session)+"\r\nConnection: close\r\n\r\n";
+        OutputStream out=client.getOutputStream();
+        out.write(header.getBytes("UTF-8"));out.flush();
+        return client.getInputStream();
+    }
+    AuthData login(String path,String session)throws IOException{
+        boolean exchange=path.startsWith(AuthData.CROSS);
+        if(exchange){
+            if(session!=null || !host.equals(AuthData.exchangeHost("https://"+host+path)))throw new IOException("route");
+        }else if(AuthData.NAV.equals(path)){
+            if(!ApiTLS.HOST.equals(host))throw new IOException("route");
+        }else if(!ApiTLS.PASSPORT.equals(host) || session!=null ||
+            !(path.equals(AuthData.QR+"generate") || path.startsWith(AuthData.QR+"poll?qrcode_key=")))
+            throw new IOException("route");
+        try{
+            AuthData data=AuthData.read(accountRequest(path,session),exchange);
+            check();return data;
+        }finally{drop();}
+    }
+    void accountPage(Account account,Catalog page)throws IOException{
+        if(!ApiTLS.HOST.equals(host))throw new IOException("route");
+        String path=account.path(page);
+        try{
+            Reply response=new Reply(accountRequest(path,account.credential()),1024*1024);
+            response.openBody();
+            new Fields(response,page).decode();
+            check();page.finish();
+            if(page.viewer.length()>0 && !account.mid.equals(page.viewer))throw new IOException("API -101");
+        }finally{drop();}
     }
     String visitor()throws IOException{
         check();

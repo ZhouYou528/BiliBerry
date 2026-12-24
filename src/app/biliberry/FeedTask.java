@@ -17,10 +17,12 @@ final class FeedTask {
     private final Catalog page;
     private final String[] paths;
     private final FeedWire wire;
+    private final Account account;
     private final FeedLane lane;
     private volatile boolean cancelled;
     FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){
         this.app=app;this.owner=owner;this.page=page;this.paths=paths;
+        account=paths==null && page.personal()?app.account:null;
         wire=new FeedWire(paths!=null);
         lane=paths==null?lists:images;
     }
@@ -47,7 +49,7 @@ final class FeedTask {
             if(paths!=null)Thread.sleep(160);
             if(cancelled)return;
             wire.start();
-            if(paths==null)wire.read(page);
+            if(paths==null)wire.read(page,account);
             else for(int i=0;i<paths.length && !cancelled;i++){
                 if(paths[i]==null)continue;
                 requested++;
@@ -64,7 +66,7 @@ final class FeedTask {
         finally{wire.cancel();}
         if(cancelled)return;
         String name=paths!=null?"COVER "+wire.host()+" "+loaded+"/"+requested:
-            page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":"COMMENTS";
+            page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":page.personal()?"ACCOUNT "+page.mode:"COMMENTS";
         LogBook.note(name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
             (reason!=null?reason:paths==null?page.count+" items":"done"));
         report(reason);

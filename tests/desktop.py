@@ -263,6 +263,7 @@ def startup_test(folder, home, jar, root, call, name='LiveStartupTest'):
             public int getHeight(){return h;}
         }'''
         classes['app.biliberry.BiliBerry']='''final class BiliBerry {
+            Account account;
             void invokeAndWait(Runnable r){r.run();}
             void invokeLater(Runnable r){r.run();}
         }'''

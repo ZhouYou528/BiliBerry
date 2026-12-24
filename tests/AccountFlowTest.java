@@ -1,0 +1,117 @@
+package app.biliberry;
+
+import java.io.*;
+import java.util.concurrent.*;
+import net.rim.device.api.ui.*;
+import net.rim.device.api.ui.container.MainScreen;
+
+/** Exercise the shipped login worker and real screen handlers using fake network/OS bindings. */
+public final class AccountFlowTest {
+    static int checks;
+    static void ok(boolean b){if(!b)throw new AssertionError("flow "+checks);checks++;}
+    public static void main(String[] args)throws Exception{
+        BiliBerry app=new BiliBerry();Home home=app.home;home.start();
+        ok(app.job.page.mode==Catalog.HOT);
+        home.keyChar('i',0,0);
+        LoginScreen abandoned=app.screen;
+        ok(LoginCode.ready.await(3,TimeUnit.SECONDS));
+        abandoned.onClose();
+        ok(app.account==null && app.screen==null);
+        home.keyChar('I',0,0);
+        ok(app.verified.await(12,TimeUnit.SECONDS));
+        Account account=app.account;
+        ok(account!=null && account.mid.equals("701") && FeedSocket.polls==2);
+        ok(app.job.page.mode==Catalog.RECOMMEND);
+        FeedTask old=app.job;
+        app.job.complete("{\"item\":[{\"goto\":\"av\","+AccountTest.video+"}]}");
+        ok(home.catalog().count==1);
+        Catalog batch=home.catalog();
+        home.keyChar(' ',0,0);
+        ok(app.job.page.page==2);
+        app.job.complete("{\"item\":[]}");
+        ok(home.catalog()!=batch);
+        home.keyChar('p',0,0);ok(home.catalog()==batch);
+        home.keyChar('d',0,0);
+        ok(app.job.page.mode==Catalog.DYNAMIC && app.job.page.query.equals(""));
+        app.job.complete("{\"items\":["+AccountTest.dynamic+"],\"offset\":\"867\",\"has_more\":true}");
+        home.keyChar(' ',0,0);
+        ok(app.job.page.page==2 && app.job.page.query.equals("867"));
+        app.job.complete("{\"items\":[],\"has_more\":false}");
+        home.keyChar('p',0,0);ok(app.job.page.page==1 && app.job.page.query.length()==0);
+        home.keyChar('h',0,0);ok(app.job.page.mode==Catalog.HOT);
+        app.job.complete("{\"list\":[]}");
+        home.keyChar('f',0,0);
+        ok(app.job.page.mode==Catalog.FOLDERS);
+        app.job.complete(AccountTest.folders);home.keyChar((char)13,0,0);
+        ok(app.job.page.mode==Catalog.FAVORITES && app.job.page.query.equals("234"));
+        app.job.complete(AccountTest.favorites);
+        home.keyChar((char)13,0,0);ok(VideoInfo.ID.equals(app.opened));
+        home.onClose();ok(home.catalog().mode==Catalog.FOLDERS && home.catalog().count==2);
+        home.keyChar('g',0,0);ok(app.job.page.mode==Catalog.RECOMMEND);
+        home.keyChar('i',0,0);app.screen.keyChar('x',0,0);
+        ok(app.account==null && app.job.page.mode==Catalog.HOT && home.catalog()==null);
+        old.owner.finish(old,old.page,false,null);ok(home.catalog()==null);
+        try{account.credential();throw new AssertionError();}catch(IOException expected){checks++;}
+        app.switchAccount(new Account(AccountTest.nav(),AccountTest.session));
+        app.job.owner.finish(app.job,app.job.page,false,"API -101");
+        ok(app.account==null && app.job.page.mode==Catalog.HOT);
+        ok(!LogBook.text.contains(AccountTest.session) && !LogBook.text.contains(AccountTest.key));
+        System.out.println("PASS / "+checks+" account flow checks / cancel, scan, confirm, exchange, home tabs, paging, logout, expiry");
+    }
+}
+final class BiliBerry {
+    static final String VERSION="test";
+    Account account;
+    boolean background;
+    final CoverCache covers=new CoverCache();
+    final Home home=new Home(this);
+    LoginScreen screen;
+    FeedTask job;
+    String opened;
+    CountDownLatch verified=new CountDownLatch(1);
+    void login(){home.onObscured();screen=new LoginScreen(this);screen.start();}
+    void invokeLater(Runnable task){task.run();}
+    MainScreen getActiveScreen(){return screen==null?home:screen;}
+    void popScreen(LoginScreen s){if(s==screen){screen=null;home.onExposed();if(account!=null)verified.countDown();}}
+    void switchAccount(Account next){exitAccount();account=next;home.resetFeed();}
+    void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
+    boolean playerActive(){return false;}
+    void search(){}void logs(){}void play(int n,boolean b){}void enterVideo(){}
+    void network(boolean local){}void network(boolean local,String bv,String picture,String cid){opened=bv;}
+}
+final class FeedTask {
+    final FeedTarget owner;final Catalog page;
+    FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;app.job=this;}
+    void start(){}void cancel(){}
+    void complete(String data)throws Exception{page.parse("{\"code\":0,\"data\":"+data+"}");owner.finish(this,page,false,null);}
+}
+final class LoginCode {
+    static CountDownLatch ready=new CountDownLatch(1);
+    static byte[][] encode(String value){ready.countDown();return new byte[25][25];}
+}
+final class FeedSocket {
+    final String host;
+    boolean timeout;
+    ApiTLS peer;
+    static int polls;
+    FeedSocket(String h,boolean image){host=h;}
+    void start(){}void cancel(){}
+    AuthData login(String path,String session)throws Exception{
+        if(path.equals(AuthData.NAV)){
+            if(!host.equals(ApiTLS.HOST)||!AccountTest.session.equals(session))throw new AssertionError();
+            return AccountTest.nav();
+        }
+        if(session!=null)throw new AssertionError();
+        if(path.startsWith(AuthData.CROSS) && host.equals(ApiTLS.GAME)){
+            AuthData d=new AuthData();d.session=AccountTest.session;return d;
+        }
+        if(!host.equals(ApiTLS.PASSPORT))throw new AssertionError();
+        if(path.endsWith("generate"))return AccountTest.ticket();
+        if(!path.equals(AuthData.QR+"poll?qrcode_key="+AccountTest.key))throw new AssertionError();
+        AuthData result=new AuthData();
+        result.state=++polls==1?"86090":"0";
+        result.url="https://"+ApiTLS.GAME+AuthData.CROSS+"ticket=fixture";
+        return result;
+    }
+}
+final class LogBook {static String text="";static void note(String s){text+=s;}static void save(){}}

@@ -7,9 +7,18 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private final Home screen;
     private final String aid;
     final boolean comments;
-    private final String[] options={"输入 BV 号","示例视频","本地播放 A","本地播放 B","原生窗口","离线自检","运行日志","退出应用"};
-    private final String[] shortcuts={"V","W","A","B","N","T","L",""};
-    private final String[] names={"热门","搜索","历史"};
+    private final String[] options={"输入 BV 号","账号","本地播放 A","本地播放 B","原生窗口","离线自检","运行日志","退出应用"};
+    private final String[] shortcuts={"V","I","A","B","N","T","L",""};
+    private static final String[] GUEST={"热门","搜索","历史","登录"};
+    private static final String[] MEMBER={"推荐","动态","热门","收藏"};
+    private static final int[] TABS={Catalog.RECOMMEND,Catalog.DYNAMIC,Catalog.HOT,Catalog.FOLDERS};
+    // Recommendations are a sequence of fresh batches, not stable numbered pages.
+    private Catalog previous,folders;
+    private int previousTop,previousFocus;
+    private boolean expired;
+    private int folderFocus,folderTop;
+    private String[] cursors;
+    private String folderName="";
     private final Font body=Font.getDefault().derive(Font.PLAIN,21);
     private final Font meta=Font.getDefault().derive(Font.PLAIN,17);
     private final Font badge=Font.getDefault().derive(Font.BOLD,15);
@@ -23,10 +32,17 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private String[] lines;
     private int lineCount,lineTop;
     FeedPanel(BiliBerry a,Home h,String id){app=a;screen=h;aid=id;comments=id!=null;}
+    private int first(){return app.account==null?Catalog.HOT:Catalog.RECOMMEND;}
+    void login(){menuOpen=false;invalidate();app.login();}
+    void resetFeed(){
+        cancel();current=hot=pending=failed=folders=previous=null;expired=false;
+        cursors=null;folderName="";selected=top=0;
+        request(first(),"",1);
+    }
     void resume(){
         if(shown || app.background)return;shown=true;
         if(pending!=null)request(pending.mode,pending.query,pending.page);
-        else if(current==null && failed==null)request(comments?3:0,comments?aid:"",1);
+        else if(current==null && failed==null)request(comments?3:first(),comments?aid:"",1);
         else if(current!=null && current.mode==Catalog.HISTORY)refreshHistory();
         else covers();
     }
@@ -35,7 +51,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     void message(String s){notice=s;invalidate();}
     Catalog catalog(){return current;}
     private void history(int page,int focus){
-        cancel();
+        cancel();previous=folders=null;cursors=null;folderName="";
         Catalog list=new Catalog(Catalog.HISTORY,"",page);
         WatchBook.page(list);
         current=list;selected=Math.max(0,Math.min(focus,current.count-1));
@@ -62,6 +78,13 @@ final class FeedPanel extends BerryField implements FeedTarget {
     }
     void request(int mode,String query,int number){
         if(number<1 || number>999)return;
+        if(mode>=Catalog.RECOMMEND && app.account==null){login();return;}
+        if(mode==Catalog.DYNAMIC){
+            if(number>100)return;
+            if(number==1 && cursors==null){cursors=new String[100];cursors[0]="";}
+            if(cursors==null || cursors[number-1]==null)return;
+            query=cursors[number-1];
+        }
         remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=false;
         clearUntil=0;
         if(mode==Catalog.HISTORY){history(number,0);return;}
@@ -76,14 +99,25 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(cover)return;
         pending=null;
         if(error!=null){
+            if(c.personal() && (error.equals("API -101") || error.equals("HTTP 401"))){
+                app.switchAccount(null);expired=true;message("登录失效，请按 I 重新扫码");return;
+            }
             failed=c;
             message("HTTP 412".equals(error)?"B 站未接受请求 (412)，请稍后重试":
                 error.startsWith("API ")?error+"   服务暂不可用，按 R 重试":
                 error.startsWith("CERT")?"请检查时间及证书，按 L 查看日志":"加载失败，检查 Wi-Fi 后按 R 重试");
             return;
         }
-        if(c.count==0 && c.page>1 && current!=null){current.more=false;message("已到最后一页");return;}
-        current=c;selected=top=0;notice="";remember();invalidate();covers();
+        if(c.mode==Catalog.RECOMMEND && current!=null && current.mode==c.mode && c.page==current.page+1){
+            previous=current;previousFocus=selected;previousTop=top;
+        }else previous=null;
+        if(c.mode==Catalog.DYNAMIC && c.more && cursors!=null)cursors[c.page]=c.offset;
+        if(c.mode!=Catalog.FAVORITES){folders=null;folderName="";}
+        if(c.mode!=Catalog.DYNAMIC)cursors=null;
+        if(!c.personal() && c.count==0 && c.page>1 && current!=null){current.more=false;message("已到最后一页");return;}
+        current=c;selected=top=0;
+        notice=expired?"登录失效，请按 I 重新扫码":"";expired=false;
+        remember();invalidate();covers();
     }
     public void cover(FeedTask who,String path,Bitmap image){
         if(who!=job || !shown)return;
@@ -111,7 +145,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(comments)return;
         menuOpen=false;
         if(which==1){app.search();return;}
-        if(which==0 && hot!=null){
+        if(which==Catalog.HOT && hot!=null){
+            folders=previous=null;folderName="";cursors=null;
             cancel();pending=null;failed=null;notice="";
             current=hot;selected=hotFocus;top=hotTop;invalidate();covers();
         }else request(which,"",1);
@@ -122,7 +157,11 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if((pending!=null || failed!=null) && current!=null){
             cancel();pending=null;failed=null;notice="";invalidate();covers();return true;
         }
-        if(!comments && mode()!=Catalog.HOT){tab(0);return true;}
+        if(!comments && mode()==Catalog.FAVORITES && folders!=null){
+            cancel();current=folders;folders=null;folderName="";
+            selected=folderFocus;top=folderTop;notice="";invalidate();covers();return true;
+        }
+        if(!comments && mode()!=first()){tab(first());return true;}
         return false;
     }
     private int mode(){return pending!=null?pending.mode:failed!=null?failed.mode:current!=null?current.mode:comments?3:0;}
@@ -142,16 +181,26 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(n==7)screen.leave();
     }
     void choose(){
-        if(menuOpen){tool(option);return;}
+        if(menuOpen){if(option==1)login();else tool(option);return;}
         if(reading){back();return;}
         if(failed!=null){retry();return;}
         if(pending!=null || current==null || current.count==0)return;
         if(comments){expand();return;}
-        remember();Item item=current.items[selected];app.network(false,item.bv,item.picture,item.watchCid);
+        remember();Item item=current.items[selected];
+        if(current.mode==Catalog.FOLDERS){
+            folders=current;folderFocus=selected;folderTop=top;folderName=item.title;
+            request(Catalog.FAVORITES,item.folder,1);return;
+        }
+        app.network(false,item.bv,item.picture,item.watchCid);
     }
     void next(int d){
         if(reading){moveText(9*d);return;}
-        if(pending!=null || current==null || menuOpen)return;
+        if(pending!=null || failed!=null || current==null || menuOpen)return;
+        if(d<0 && current.mode==Catalog.RECOMMEND){
+            if(previous==null){message("没有缓存更早的推荐");return;}
+            cancel();current=previous;previous=null;
+            selected=previousFocus;top=previousTop;notice="";invalidate();covers();return;
+        }
         if(d>0 && !current.more || d<0 && current.page<=1){
             message(d>0?"已到最后一页":"已在第一页");return;
         }
@@ -163,7 +212,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(menuOpen){option=Math.max(0,Math.min(options.length-1,option+step));invalidate();return true;}
         if(reading){moveText(step);return true;}
         if(dy==0 && Math.abs(dx)>0){next(step);return true;}
-        if(pending!=null || current==null || current.count==0)return true;
+        if(pending!=null || failed!=null || current==null || current.count==0)return true;
         int index=selected+step;
         if(index<0 || index>=current.count)return true;
         selected=index;notice="";failed=null;
@@ -177,14 +226,18 @@ final class FeedPanel extends BerryField implements FeedTarget {
     protected boolean touchEvent(TouchEvent event){
         if(event.getEvent()!=TouchEvent.CLICK)return super.touchEvent(event);
         int x=event.getX(1),y=event.getY(1);
-        if(menuOpen){if(y>=74 && y<426)tool((y-74)/44);else menu();}
+        if(menuOpen){if(y>=74 && y<426){option=(y-74)/44;choose();}else menu();}
         else if(reading){if(y<95)back();else moveText(y<260?-8:8);}
         else if(y<61){
             if(comments)screen.onClose();
-            else if(x>566)menu();else if(x>196)app.search();else tab(0);
+            else if(x>566)menu();else if(x>196)app.search();else tab(first());
         }else if(y<111){
             if(x>=498)next(x<568?-1:1);
-            else if(!comments && x<273)tab(x<94?0:x<185?1:2);
+            else if(!comments && x<298){
+                int which=Math.max(0,(x-5)/74);
+                if(app.account==null && which==3)login();
+                else tab(app.account==null?which:TABS[which]);
+            }
         }else if(y>=441){if(failed!=null)retry();else next(x<320?-1:1);}
         else if(failed!=null)retry();
         else if(pending==null && current!=null){
@@ -243,15 +296,19 @@ final class FeedPanel extends BerryField implements FeedTarget {
         g.drawLine(253,36,260,43);g.drawLine(253,35,260,42);
         Catalog c=pending!=null?pending:failed!=null?failed:current;
         String label=c!=null && c.mode==Catalog.SEARCH?c.query:"搜索视频或 BV 号";
+        if(c!=null && c.mode==Catalog.HISTORY && app.account!=null)label="本机观看历史";
+        if(c!=null && c.mode==Catalog.FAVORITES)label=folderName;
         text(g,label,272,20,w-392,meta,MUTED);
         text(g,"S",w-103,20,22,small,MUTED);
         for(int i=0;i<3;i++)pill(g,w-51+i*12,28,7,7,INK);
     }
     private void bar(Graphics g){
         if(comments)text(g,"回车展开全文",22,75,275,small,MUTED);
-        else for(int i=0;i<names.length;i++){
-            int x=22+i*87;boolean on=i==mode();
-            text(g,names[i],x,73,129,on?key:small,on?ROSE:MUTED);
+        else for(int i=0;i<4;i++){
+            int x=20+i*74;
+            int active=mode()==Catalog.FAVORITES?Catalog.FOLDERS:mode();
+            boolean member=app.account!=null,on=(member?TABS[i]:i)==active;
+            text(g,(member?MEMBER:GUEST)[i],x,73,72,on?key:small,on?ROSE:MUTED);
             if(on)pill(g,x+2,103,38,5,Pink.MAIN);
         }
         Catalog c=pending!=null?pending:failed!=null?failed:current;
@@ -262,7 +319,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             for(int i=0;i<2;i++){
                 int x=512+i*57;
                 pill(g,x,67,46,36,FAINT);
-                boolean enabled=i==0?c.page>1:c.more;
+                boolean enabled=i==0?(c.mode==Catalog.RECOMMEND?previous!=null:c.page>1):c.more;
                 g.setColor(enabled?INK:0xBCBAC4);
                 for(int j=0;j<3;j++){
                     int m=x+17+j+(i==0?0:7),o=m+(i==0?7:-7);
@@ -318,7 +375,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
         for(int i=0;i<options.length;i++){
             int y=74+i*44;
             if(i==option){g.setColor(WASH);g.fillRoundRect(14,y,w-28,43,14,14);}
-            text(g,options[i],35,y+8,w-150,key,i==option?ROSE:INK);
+            String label=i==1?(app.account==null?"扫码登录":"账号   ·   "+app.account.name):options[i];
+            text(g,label,35,y+8,w-150,key,i==option?ROSE:INK);
             right(g,shortcuts[i],w-37,y+10,small,MUTED);
         }
         hint(g,"v"+BiliBerry.VERSION+"     回车  选择       Back  收起");
@@ -338,14 +396,21 @@ final class FeedPanel extends BerryField implements FeedTarget {
         bar(g);
         if(pending!=null || current==null || current.count==0 || failed!=null){
             String s=failed!=null?"暂时无法加载":pending!=null||current==null?"正在加载…":
-                comments?"暂无公开评论":mode()==Catalog.HISTORY?"还没有观看历史":"没有找到视频";
+                comments?"暂无公开评论":mode()==Catalog.FOLDERS?"还没有收藏夹":
+                mode()==Catalog.FAVORITES?"本页没有可播放的视频":mode()==Catalog.DYNAMIC?"本页没有视频动态":
+                mode()==Catalog.RECOMMEND?"暂无视频推荐":mode()==Catalog.HISTORY?"还没有观看历史":"没有找到视频";
             String t=failed!=null?notice:pending!=null||current==null?"正在通过 Wi-Fi 连接 B 站":
-                comments?"按 Back 返回视频详情":mode()==Catalog.HISTORY?"成功播放后会自动记录在本机":"按 S 换个关键词试试";
+                comments?"按 Back 返回视频详情":current.personal()?(current.more?"按空格查看下一页":"按 R 刷新，Back 返回"):
+                mode()==Catalog.HISTORY?"成功播放后会自动记录在本机":"按 S 换个关键词试试";
             text(g,s,28,212,getWidth()-58,med,INK);text(g,t,28,256,getWidth()-58,small,MUTED);
         }else for(int i=0;i<3 && top+i<current.count;i++)row(g,top+i,111+110*i);
         hint(g,failed!=null?"R  重试      L  日志      Back  返回":notice.length()>0?notice:
             comments?"回车  全文     P  上页     空格  下页     Back  返回":
+            mode()==Catalog.RECOMMEND?"空格 换一批    P 上一批    D 动态    F 收藏    I 账号":
+            mode()==Catalog.FOLDERS?"回车  打开收藏夹    P / 空格  翻页    Back  返回":
+            mode()==Catalog.FAVORITES?"Back  返回收藏夹    ·    "+folderName:
             mode()==Catalog.HISTORY?"回车  详情    P / 空格  翻页    X  清空    Back  返回":
-            "回车  详情     P / 空格  翻页     Y  历史     M  菜单");
+            app.account!=null?"G 推荐    D 动态    H 热门    F 收藏    Y 历史    I 账号":
+            "回车  详情     P / 空格  翻页     I  登录     M  菜单");
     }
 }

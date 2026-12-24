@@ -5,6 +5,11 @@ import java.io.IOException;
 /** One bounded response. Only the visible fields survive JSON parsing. */
 final class Catalog {
     static final int HOT=0,SEARCH=1,HISTORY=2,COMMENTS=3,LIMIT=10;
+    static final int RECOMMEND=4,DYNAMIC=5,FOLDERS=6,FAVORITES=7;
+    String offset="",viewer="";
+    private boolean visible,video;
+    private String kind="";
+    boolean personal(){return mode>=RECOMMEND;}
     final int mode,page;
     final String query;
     final Item[] items;
@@ -14,7 +19,7 @@ final class Catalog {
     private int seen;
     private Item current;
     Catalog(int mode,String query,int page){
-        this.mode=mode;this.query=query;this.page=page;items=new Item[mode==SEARCH?20:LIMIT];
+        this.mode=mode;this.query=query;this.page=page;items=new Item[mode==SEARCH||mode==DYNAMIC?20:LIMIT];
     }
     static String encode(String text)throws IOException{
         byte[] bytes=text.getBytes("UTF-8");
@@ -39,10 +44,15 @@ final class Catalog {
     }
     void parse(String json)throws IOException{
         new Fields(json,this).decode();
+        finish();
+    }
+    void finish()throws IOException{
         VideoInfo.checkCode(code);
+        if(mode==RECOMMEND)more=seen>0;
+        if(mode==DYNAMIC)more=more && AuthData.id(offset) && !offset.equals(query) && page<100;
         if(mode==SEARCH)more=VideoInfo.digits(pages)?number(pages)>page:seen>=items.length;
         if(mode==COMMENTS)more=VideoInfo.digits(total)?number(total)>page*LIMIT:seen>=items.length;
-        more=more && count>0 && page<999;
+        more=more && (count>0 || personal()) && page<999;
     }
     private static long number(String s){
         return s.length()<=17 && VideoInfo.digits(s)?Long.parseLong(s):0L;
@@ -50,47 +60,73 @@ final class Catalog {
     int child(int level,String key){
         if(level==1 && "data".equals(key))return 2;
         if(level==2){
+            if((mode==RECOMMEND && "item".equals(key)) || (mode==DYNAMIC && "items".equals(key))
+                || (mode==FAVORITES && "medias".equals(key)) || (mode==FOLDERS && "list".equals(key)))return 10;
             if((mode==HOT && "list".equals(key)) || (mode==SEARCH && "result".equals(key))
                 || (mode==COMMENTS && "replies".equals(key)))return 10;
             if(mode==COMMENTS && "page".equals(key))return 12;
         }
-        if(level==10 && seen<items.length){current=new Item();return 11;}
+        if(level==10 && count<items.length){
+            current=new Item();visible=mode!=DYNAMIC;video=false;kind="";return 11;
+        }
+        if(mode==DYNAMIC){
+            if(level==11 && "modules".equals(key))return 16;
+            if(level==16 && "module_author".equals(key))return 13;
+            if(level==16 && "module_dynamic".equals(key))return 17;
+            if(level==17 && "major".equals(key))return 18;
+            if(level==18 && "archive".equals(key))return 19;
+            if(level==19 && "stat".equals(key))return 14;
+            return 0;
+        }
         if(level==11){
-            if("owner".equals(key)||"member".equals(key))return 13;
-            if("stat".equals(key))return 14;
+            if("owner".equals(key)||"member".equals(key)||"upper".equals(key))return 13;
+            if("stat".equals(key)||"cnt_info".equals(key))return 14;
             if("content".equals(key))return 15;
         }
         return 0;
     }
     boolean wants(int level,String k){
         if(level==1)return k.equals("code");
-        if(level==2)return k.equals("no_more")||k.equals("numPages");
-        if(level==11)return k.equals("bvid")||k.equals("title")||k.equals("author")||k.equals("duration")
+        if(level==2)return k.equals("no_more")||k.equals("numPages")||k.equals("has_more")||k.equals("offset")||k.equals("mid");
+        if(level==18)return k.equals("type");
+        if(level==11 && mode==DYNAMIC)return k.equals("visible");
+        if(level==11 || level==19)return k.equals("id")||k.equals("cover")||k.equals("duration_text")||
+            k.equals("media_count")||k.equals("type")||k.equals("goto")||k.equals("bv_id")||k.equals("bvid")||k.equals("title")||k.equals("author")||k.equals("duration")
             ||k.equals("pic")||k.equals("play")||k.equals("like")||k.equals("rcount");
         return level==12&&k.equals("count")||level==13&&(k.equals("name")||k.equals("uname"))
-            ||level==14&&k.equals("view")||level==15&&k.equals("message");
+            ||level==14&&(k.equals("view")||k.equals("play"))||level==15&&k.equals("message");
     }
     void field(int level,String k,String v){
         if(level==1 && k.equals("code"))code=v;
         if(level==2){
             if(k.equals("no_more"))more="false".equals(v);
             if(k.equals("numPages"))pages=v;
+            if(k.equals("has_more"))more="true".equals(v)||"1".equals(v);
+            if(mode==DYNAMIC && k.equals("offset"))offset=v;
+            if(mode==RECOMMEND && k.equals("mid") && VideoInfo.digits(v))viewer=v;
         }
         if(level==12 && k.equals("count"))total=v;
         if(current==null)return;
         if(level==10){
             seen++;
-            if(mode==COMMENTS?current.title.length()>0:current.bv.length()>0 && current.title.length()>0){
+            if(accepted()){
                 boolean duplicate=false;
-                if(mode!=COMMENTS)for(int i=0;i<count;i++)if(current.bv.equals(items[i].bv))duplicate=true;
+                if(mode!=COMMENTS && mode!=FOLDERS)for(int i=0;i<count;i++)if(current.bv.equals(items[i].bv))duplicate=true;
                 if(!duplicate)items[count++]=current;
             }
             current=null;
         }else if(level==13 && (k.equals("name")||k.equals("uname")))current.owner=Item.plain(v);
-        else if(level==14 && k.equals("view"))current.stat=views(v);
+        else if(level==14 && (k.equals("view") || k.equals("play")))current.stat=views(v);
+        else if(level==18 && k.equals("type"))video="MAJOR_TYPE_ARCHIVE".equals(v);
         else if(level==15 && k.equals("message") && mode==COMMENTS)current.title=Item.plain(v);
-        else if(level==11){
-            if(k.equals("bvid") && v.equals(VideoInfo.normalize(v)))current.bv=v;
+        else if(level==11 || level==19){
+            if(k.equals("visible"))visible="true".equals(v);
+            if((mode==RECOMMEND && k.equals("goto")) || (mode==FAVORITES && k.equals("type")))kind=v;
+            if(mode==FOLDERS && k.equals("id") && AuthData.id(v))current.folder=v;
+            if(mode==FOLDERS && k.equals("media_count"))current.stat=number(v)+" 个内容";
+            if(k.equals("cover"))current.picture=Item.picture(v);
+            if(k.equals("duration_text"))current.time=Item.time(v);
+            if((k.equals("bvid")||k.equals("bv_id")) && v.equals(VideoInfo.normalize(v)))current.bv=v;
             if(k.equals("title") && mode!=COMMENTS)current.title=Item.title(v);
             if(k.equals("author"))current.owner=Item.plain(v);
             if(k.equals("duration"))current.time=Item.time(v);
@@ -99,6 +135,15 @@ final class Catalog {
             if(k.equals("like"))current.stat=number(v)+" 赞";
             if(k.equals("rcount") && number(v)>0)current.time=v+" 回复";
         }
+    }
+    private boolean accepted(){
+        if(current.title.length()==0)return false;
+        if(mode==COMMENTS)return true;
+        if(mode==FOLDERS)return current.folder.length()>0;
+        if(mode==RECOMMEND && !kind.equals("av"))return false;
+        if(mode==DYNAMIC && (!visible || !video))return false;
+        if(mode==FAVORITES && (!kind.equals("2") || current.title.equals("已失效视频")))return false;
+        return current.bv.length()>0;
     }
     static String views(String s){
         if(!VideoInfo.digits(s))return "";
@@ -111,7 +156,7 @@ final class Catalog {
 }
 
 final class Item {
-    String watchCid="",bv="",title="",owner="",stat="",time="",picture="";
+    String folder="",watchCid="",bv="",title="",owner="",stat="",time="",picture="";
     int titleBreak;
     static String plain(String s){
         return s.replace('\n',' ').replace('\r',' ').replace('\t',' ').trim();

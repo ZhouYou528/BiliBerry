@@ -229,17 +229,25 @@ final class Reply extends InputStream {
         }
         throw new IOException("HTTP visitor");
     }
-    void openBody()throws IOException{
+    void openBody()throws IOException{openBody(null);}
+    // Only login responses opt into credential extraction. Never follow a redirect here.
+    void openBody(AuthData auth)throws IOException{
         String s=line();
         if(s.length()<12 || !s.startsWith("HTTP/1."))throw new IOException("HTTP status");
         for(int i=9;i<12;i++)if(s.charAt(i)<'0'||s.charAt(i)>'9')throw new IOException("HTTP status");
-        if(!"200".equals(s.substring(9,12)))throw new IOException("HTTP "+s.substring(9,12));
+        String status=s.substring(9,12);
+        boolean redirect=auth!=null && (status.equals("302") || status.equals("303") || status.equals("307"));
+        if(!"200".equals(status) && !redirect)throw new IOException("HTTP "+status);
         persistent=s.startsWith("HTTP/1.1 ");
         int length=-1;
         while((s=line()).length()>0){
             int i=s.indexOf(':');
             if(i<1)throw new IOException("HTTP header");
-            String k=s.substring(0,i).trim().toLowerCase(),v=s.substring(i+1).trim().toLowerCase();
+            String k=s.substring(0,i).trim().toLowerCase();
+            if(auth!=null && k.equals("set-cookie")){auth.acceptCookie(s.substring(i+1).trim());continue;}
+            if(auth!=null && redirect && k.equals("location")){auth.url=s.substring(i+1).trim();continue;}
+            if(redirect)continue;
+            String v=s.substring(i+1).trim().toLowerCase();
             if(k.equals("connection")){
                 if(!"keep-alive".equals(v))persistent=false;
             }else if(k.equals("transfer-encoding")){
@@ -251,6 +259,7 @@ final class Reply extends InputStream {
             }else if(k.equals("content-encoding") && !"identity".equals(v))
                 throw new IOException("HTTP compression");
         }
+        if(redirect){auth.redirect=true;finished=true;return;}
         if(chunks==(length>=0))throw new IOException("HTTP framing");
         if(!chunks)remaining=length;
     }
@@ -300,6 +309,13 @@ final class Fields {
     private final VideoInfo video;
     private final PlayInfo play;
     private Catalog catalog;
+    private AuthData auth;
+    Fields(InputStream stream,AuthData data)throws IOException{
+        this(stream,(VideoInfo)null);auth=data;
+    }
+    Fields(InputStream stream,Catalog page)throws IOException{
+        this(stream,(VideoInfo)null);catalog=page;
+    }
     private int p,used;
     private InputStreamReader reader;
     private char[] block;
@@ -363,7 +379,7 @@ final class Fields {
             }
             if(take){
                 if(play!=null && b.length()>=4096)throw new IOException("JSON limit");
-                if(b.length()<4096 && (play!=null || b.length()<(catalog==null?512:1024)))b.append(c);
+                if(b.length()<4096 && (play!=null || b.length()<(auth!=null?3072:catalog==null?512:1024)))b.append(c);
             }
         }
     }
@@ -381,7 +397,9 @@ final class Fields {
                 if(c=='{'){key=string(level>0);expect(':');}
                 int nested=0;
                 if(level==1 && "data".equals(key))nested=2;
-                if(catalog!=null)nested=catalog.child(level,key);
+                if(auth!=null){
+                    if(level==2 && "wbi_img".equals(key))nested=3;
+                }else if(catalog!=null)nested=catalog.child(level,key);
                 else if(video!=null){
                     if(level==2 && "owner".equals(key))nested=3;
                     if(level==2 && "pages".equals(key))nested=4;
@@ -391,8 +409,9 @@ final class Fields {
                     if(level==6)nested=7;
                     if(level==7 && "backup_url".equals(key))nested=8;
                 }
-                String val=value(depth+1,nested,level>0 && nested==0 && (catalog==null || catalog.wants(level,key)));
-                if(catalog!=null)catalog.field(level,key,val);
+                String val=value(depth+1,nested,level>0 && nested==0 && (auth!=null?auth.wants(level,key):catalog==null || catalog.wants(level,key)));
+                if(auth!=null)auth.field(level,key,val);
+                else if(catalog!=null)catalog.field(level,key,val);
                 else if(play!=null)play.field(level,key,val);
                 else if(level==1 && "code".equals(key))video.code=val;
                 else if(level==2){

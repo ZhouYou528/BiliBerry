@@ -30,7 +30,7 @@ def check_linkage(jar):
         if data[:8]!=bytes.fromhex('cafebabe00000030'):
             sys.exit('Unexpected class version: '+name)
         refs.update(x.decode('ascii')+'.class' for x in
-                    re.findall(rb'(?:bbl21|app/biliberry|net/rim|java|javax)/[\w$/]+',data))
+                    re.findall(rb'(?:bbl21|app/biliberry|net/rim|com/google/zxing|java|javax)/[\w$/]+',data))
     if refs-known:sys.exit('Unresolved type references: '+str(sorted(refs-known)))
     tls='bbl21/bc/crypto/tls/'
     for name in ('BBClient',)+STEPS:

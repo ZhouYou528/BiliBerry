@@ -12,8 +12,10 @@ import bbl21.bc.util.Arrays;
 import bbl21.bc.util.encoders.Hex;
 import bbl21.me.security.SecureRandom;
 
-/** Anonymous TLS 1.2 for the API and approved, separately pinned media hosts. */
+/** TLS 1.2 for the API, login, and separately pinned media hosts. */
 final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTlsCurves.Progress {
+    static final String PASSPORT="passport.bilibili.com",GAME="passport.biligame.com";
+    private static final String LOGIN_GAME="230ad19c276a6d68a98c0ea0dedc4aafc8853ecce0cae229ec75bd8a3a42f656";
     static final String SITE="www.bilibili.com";
     static final String HOST="api.bilibili.com";
     // SHA-256 of the exact DER leaf validated on macOS with system trust and host verification.
@@ -26,9 +28,11 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
     static final String IMAGE_ALT="i2.hdslb.com";
     private static boolean imageHost(String h){return IMAGES.equals(h)||IMAGE_ALT.equals(h);}
     private static final String COVER="e1adb1c66a8ff51936e0f5a084709d08a2c391ce4b16227c6a64a45bcda089ba";
+    private static boolean site(String h){return HOST.equals(h)||SITE.equals(h)||PASSPORT.equals(h);}
+    private static boolean allowed(String h){return site(h)||GAME.equals(h)||imageHost(h)||MediaUrl.allowed(h);}
     ApiTLS(){this(HOST);}
     ApiTLS(String host){
-        if(!HOST.equals(host) && !SITE.equals(host) && !imageHost(host) && !MediaUrl.allowed(host))throw new IllegalArgumentException("host");
+        if(!allowed(host))throw new IllegalArgumentException("host");
         this.host=host;
     }
     String certificateIssue;
@@ -133,8 +137,8 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
         return null;
     }
     static boolean trusted(String host, byte[] leaf){
-        if(!HOST.equals(host) && !SITE.equals(host) && !imageHost(host) && !MediaUrl.allowed(host))return false;
-        String pin=imageHost(host)?COVER:(SITE.equals(host)||HOST.equals(host))?PIN:(MediaUrl.AKAM.equals(host)?BACKUP:VIDEO);
+        if(!allowed(host))return false;
+        String pin=GAME.equals(host)?LOGIN_GAME:imageHost(host)?COVER:site(host)?PIN:(MediaUrl.AKAM.equals(host)?BACKUP:VIDEO);
         SHA256Digest hash=new SHA256Digest();
         hash.update(leaf,0,leaf.length);
         byte[] digest=new byte[hash.getDigestSize()];

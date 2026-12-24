@@ -37,12 +37,13 @@ with tempfile.TemporaryDirectory() as folder:
     w=Path(folder)
     jar=OUT/'client.jar'
     call(HOME/'bin/javac','-encoding','UTF-8','-classpath',jar,'-d',w,
-         ROOT/'tests/MetadataTest.java',ROOT/'tests/LiveApiTest.java',ROOT/'tests/TlsProfileTest.java',
+         ROOT/'tests/MetadataTest.java',ROOT/'tests/AccountTest.java',ROOT/'tests/LiveApiTest.java',ROOT/'tests/TlsProfileTest.java',
          ROOT/'tests/ClientLayoutTest.java')
     cp=os.pathsep.join(map(str,[w,jar]))
     call(HOME/'bin/java','-cp',cp,'app.biliberry.MetadataTest',ROOT/'tests/api-checked.der')
     call(HOME/'bin/java','-cp',cp,'app.biliberry.TlsProfileTest',OUT/(OUT/'reference.txt').read_text(),ROOT/'tests/api-checked.der')
     call(HOME/'bin/java','-cp',cp,'app.biliberry.ClientLayoutTest')
+    call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.AccountTest',ROOT/'tests')
     if '--live' in sys.argv:
         call(HOME/'bin/java','-cp',cp,'app.biliberry.LiveApiTest')
 with tempfile.TemporaryDirectory() as folder:
@@ -54,12 +55,18 @@ with tempfile.TemporaryDirectory() as folder:
     call(HOME/'bin/java','-Xmx24m','-Xverify:all','-cp',cp,'app.biliberry.StreamTest',ROOT/'tests')
     if '--media' in sys.argv:
         call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.LiveMediaTest')
+from account_flow import run_flow
+with tempfile.TemporaryDirectory() as folder:
+    run_flow(Path(folder),HOME,jar,ROOT,call)
 from desktop import log_test, startup_test
 with tempfile.TemporaryDirectory() as folder:
     log_test(Path(folder),HOME,jar,ROOT,call)
 if '--startup' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call)
+if '--account' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveAccountTest')
 if '--parts' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LivePartsTest')

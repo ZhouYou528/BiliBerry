@@ -16,6 +16,7 @@ final class Home extends MainScreen {
     void start(){launched=true;panel.resume();}
     void pauseFeed(){panel.suspend();}
     Catalog catalog(){return panel.catalog();}
+    void resetFeed(){panel.resetFeed();}
     void refreshHistory(){panel.refreshHistory();}
     void results(String query){panel.request(Catalog.SEARCH,query,1);}
     void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
@@ -31,6 +32,10 @@ final class Home extends MainScreen {
         if(k=='r'){panel.retry();return true;}
         if(k=='l'){app.logs();return true;}
         if(!panel.comments){
+            if(k=='i'){panel.login();return true;}
+            if(k=='g'){panel.tab(Catalog.RECOMMEND);return true;}
+            if(k=='d'){panel.tab(Catalog.DYNAMIC);return true;}
+            if(k=='f'){panel.tab(Catalog.FOLDERS);return true;}
             if(k=='s'){app.search();return true;}
             if(k=='h'){panel.tab(0);return true;}
             if(k=='y'){panel.tab(Catalog.HISTORY);return true;}
@@ -47,6 +52,7 @@ final class Home extends MainScreen {
     }
     void leave(){
         pauseFeed();launched=false;
+        if(!panel.comments)app.exitAccount();
         LogBook.save();close();
     }
     protected boolean onSavePrompt(){return true;}
