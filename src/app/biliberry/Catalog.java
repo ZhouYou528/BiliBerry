@@ -19,6 +19,7 @@ final class Catalog {
     private final CloudHistory history;
     final String query;
     final Item[] items;
+    LiveSamples live; // Only set for an in-flight player segment.
     int count,base;
     boolean more;
     private String code="",pages="",total="";

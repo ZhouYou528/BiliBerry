@@ -8,7 +8,11 @@ final class Danmaku {
     private final byte[] text=new byte[256];
     private final Item[] slots;
     private int pos,end=1024*1024;
-    private Danmaku(InputStream in,int count){stream=in;slots=new Item[count];}
+    private final LiveSamples live;
+    private Danmaku(InputStream in,Catalog page){
+        stream=in;live=page.live;
+        slots=live==null?new Item[page.items.length]:live.slots;
+    }
     private int next()throws IOException{
         if(pos>=end)throw new IOException("segment boundary");
         int value=stream.read();
@@ -65,10 +69,11 @@ final class Danmaku {
         String content=Item.plain(new String(text,0,size,"UTF-8"));
         if(content.length()==0)return;
         Item item=new Item();item.second=seconds;if(slots.length==36)item.owner=VideoInfo.clock(seconds);item.title=content;
-        slots[slot]=item;
+        if(live==null)slots[slot]=item;
+        else live.publish(slot,item);
     }
     static void read(InputStream in,Catalog page)throws IOException{
-        Danmaku decoder=new Danmaku(in,page.items.length);
+        Danmaku decoder=new Danmaku(in,page);
         int b;
         while((b=in.read())>=0){
             if(++decoder.pos>decoder.end)throw new IOException("segment size");
@@ -77,5 +82,21 @@ final class Danmaku {
             else decoder.skip(tag);
         }
         for(int i=0;i<decoder.slots.length;i++)if(decoder.slots[i]!=null)page.items[page.count++]=decoder.slots[i];
+    }
+}
+
+/** Single network writer. Publish only complete, filtered items. The UI copies
+ * sorted references at player ticks, never while a socket read holds a lock. */
+final class LiveSamples {
+    final Item[] slots;
+    private int received,copied;
+    LiveSamples(int size){slots=new Item[size];}
+    synchronized void publish(int slot,Item item){slots[slot]=item;received++;}
+    synchronized boolean copyTo(Catalog target){
+        if(copied==received || received<target.count)return false;
+        target.count=0;
+        for(int i=0;i<slots.length;i++)if(slots[i]!=null)target.items[target.count++]=slots[i];
+        copied=received;
+        return true;
     }
 }

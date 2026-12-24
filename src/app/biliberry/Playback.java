@@ -24,10 +24,14 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private final VideoInfo online;
     private final WatchPoint point;
     private volatile boolean spare;
+    private volatile int textBudget;
+    private final int seconds;
     boolean animating(){return !buffering && !menuOpen && !cancelled;}
-    boolean spare(){return spare && animating();}
+    boolean canLoadText(boolean pending){
+        return animating() && textBudget>=(pending?MediaBuffer.KEEP:MediaBuffer.START);
+    }
     private void priority(){
-        spare=false;
+        spare=false;textBudget=MediaBuffer.WAIT;
         if(point!=null)app.watch.busy(point);
     }
     private LoadingPanel loadingPanel;
@@ -65,6 +69,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         this.mode = mode;
         this.nativeWindow = nativeWindow;
         this.online=online;this.resume=resume;
+        seconds=online==null?0:Integer.parseInt(online.seconds);
         point=online==null?null:new WatchPoint(app.account,online);
         route = online!=null?"360p":(mode==0?"A":"B") + (nativeWindow?" / NATIVE":" / STD");
         // Keep the status label stable across pause and resume to avoid a
@@ -245,6 +250,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
         final long ms=pausedAt;
         final int buffer=remote.stream.buffered();
+        textBudget=buffering?MediaBuffer.WAIT:remote.stream.textBudget(seconds);
         spare=!buffering && remote.stream.spare(spare);
         app.watch.tick(point,spare && !buffering && CoverCache.room(),point.sample(ms,now,pause));
         queued=true;
@@ -257,7 +263,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     }
     private void playLoop(Player p) throws Exception {
         boolean paused=false;
-        long duration=online==null?0:Long.parseLong(online.seconds);
+        long duration=seconds;
         long budget=online==null?25000L:duration==0?Long.MAX_VALUE:duration*1000L+120000L;
         long previous=System.currentTimeMillis();
         for (;;) {

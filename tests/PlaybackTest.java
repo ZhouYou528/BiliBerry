@@ -130,14 +130,34 @@ public final class PlaybackTest implements InvocationHandler {
         check(javax.microedition.rms.RecordStore.watchData==null);
         check(MediaConnection.cancelled && events.isEmpty());
     }
+    private static void clockSteps(){
+        RollingClock c=new RollingClock();
+        long last=-40;
+        for(int t=0;t<10000;t+=40){
+            // Five identical MMAPI readings per second. The old timer stopped after 350 ms.
+            if(t%200==0)c.sample(t/1000*1000,t,false);
+            long now=c.at(t);
+            check(c.fresh(t) && now==t && now-last==40);
+            last=now;
+        }
+        c.sample(10000,10200,false);
+        check(c.at(10200)==10200 && c.at(10600)>10500 && c.at(10600)<10600);
+        check(!c.fresh(11700) && c.at(11700)==c.at(19000));
+        c.sample(12000,20000,false);check(c.at(20000)==12000);
+        c.sample(12040,20040,true);check(c.at(24000)==12040);
+        c.sample(12040,25000,false);check(c.at(25100)==12140);
+        c.sample(43000,25200,false);check(c.at(25200)==43000);
+        c.sample(7000,25210,false);check(c.at(25210)==7000);
+        System.out.println("PASS / 250 synthetic frames, repeated MMAPI time, jitter, stall, pause and seek");
+    }
     private static void controls()throws Exception{
         check(PlayerBar.at(0,60)==0 && PlayerBar.at(640,60)==60 && PlayerBar.at(320,60)==30);
         check(PlayerBar.progress(20000,80)==250 && PlayerBar.progress(20000,0)==0);
         check(PlayerBar.progress(90000,30)==1000 && PlayerBar.clock(3611).equals("1:00:11"));
         VideoInfo v=new VideoInfo();v.seconds="1033";v.cid="99";v.title="sample";
         BiliBerry app=new BiliBerry();Playback view=new Playback(app,2,false,v);
-        java.lang.reflect.Field spare=Playback.class.getDeclaredField("spare");
-        spare.setAccessible(true);spare.setBoolean(view,true);
+        java.lang.reflect.Field budget=Playback.class.getDeclaredField("textBudget");
+        budget.setAccessible(true);budget.setInt(view,MediaBuffer.START);
         PlayerBar bar=new PlayerBar(app,view,v);
         net.rim.device.api.ui.Graphics g=new net.rim.device.api.ui.Graphics();
         VideoSurface surface=new VideoSurface(new Field(),bar);
@@ -160,9 +180,8 @@ public final class PlaybackTest implements InvocationHandler {
         bar.tick(1500,500,false);bar.overlay(g);
         check(g.draws==4 && g.opacity==153 && g.alpha==255 && g.y<90 && layer.children.get(0).redraws>0);
         check(app.delay<=40 && app.delay>=16 && app.scheduled==1 && app.frame!=null);
-        java.lang.reflect.Field anchor=LiveText.class.getDeclaredField("anchor");anchor.setAccessible(true);
-        long base=anchor.getLong(live);
-        check(((LiveText)live).frameTime(base+40)==1540 && ((LiveText)live).frameTime(base+1000)==1850);
+        long base=System.currentTimeMillis();
+        check(((LiveText)live).frameTime(base+950)>((LiveText)live).frameTime(base+400)+450);
         int redraws=layer.children.get(0).redraws;
         app.frame();check(layer.children.get(0).redraws>redraws && layer.children.get(0).rows<layer.getHeight());
         // Refreshing the canvas must not enqueue another UI tick until this one paints.
@@ -170,7 +189,7 @@ public final class PlaybackTest implements InvocationHandler {
             bar.overlay(g);check(app.frame!=null && app.delay>0 && app.delay<=40);
             app.frame();
         }
-        int x=g.x;bar.tick(2500,550,false);bar.overlay(g);check(g.x<x);
+        int x=g.x;bar.tick(3500,550,false);bar.overlay(g);check(g.x<x);
         bar.tick(2500,550,true);bar.overlay(g);
         x=g.x;app.frame();bar.overlay(g);check(g.x==x && app.frame==null);
         check(((LiveText)live).frameTime(base+1000)==2500);
@@ -182,13 +201,18 @@ public final class PlaybackTest implements InvocationHandler {
         PlayerPrefs saved=new PlayerPrefs();
         check(saved.mode()==1 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
         f.setLong(live,0L);bar.tick(2500,550,true);bar.overlay(g);check(g.opacity==204 && g.alpha==255);
-        spare.setBoolean(view,false);
+        budget.setInt(view,MediaBuffer.WAIT);
         bar.tick(361000,550,false);check(FeedTask.last==one);
-        spare.setBoolean(view,true);
+        budget.setInt(view,MediaBuffer.START);
         bar.tick(361000,550,false);FeedTask two=FeedTask.last;check(two.page.page==2);
-        spare.setBoolean(view,false);
-        bar.tick(361010,550,false);check(two.cancelled);
-        spare.setBoolean(view,true);bar.tick(361020,550,false);two=FeedTask.last;
+        budget.setInt(view,MediaBuffer.KEEP);
+        Item early=new Item();early.second=360;early.title="先到";
+        two.page.live.publish(0,early);
+        bar.tick(361005,550,false);check(!two.cancelled && bar.moving() && FeedTask.last==two);
+        budget.setInt(view,MediaBuffer.WAIT);
+        bar.tick(361010,550,false);check(two.cancelled && bar.moving());
+        bar.tick(361015,550,false);check(FeedTask.last==two);
+        budget.setInt(view,MediaBuffer.START);bar.tick(361020,550,false);two=FeedTask.last;
         bar.tick(725000,630,false);FeedTask three=FeedTask.last;check(three.page.page==3 && two.cancelled);
         two.finish("stale",725);check(!bar.moving());
         three.finish("新的",725);check(bar.moving());
@@ -308,7 +332,7 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
-        controls();history();
+        clockSteps();controls();history();
         new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);
         System.out.println("PASS / 16 playback scenarios / 55 pauses / resume, seek, denied seek, completion and cancel");
     }

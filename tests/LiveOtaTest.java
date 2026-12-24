@@ -5,6 +5,7 @@ public final class LiveOtaTest {
         try{
             s.start();
             Ota plan=new Ota(s.updateFile(null,-1));
+            if(!plan.version.equals(BiliBerry.VERSION))throw new AssertionError("Unexpected version "+plan.version);
             System.out.println("OTA version "+plan.version+" bytes "+plan.bytes);
             for(int i=0;i<plan.size.length;i++){
                 byte[] data=s.updateFile(plan,i);

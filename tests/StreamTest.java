@@ -111,9 +111,15 @@ public final class StreamTest {
             ok(priority.ahead()==448 && priority.spare(false));
             priority.seek(100*1024);ok(!priority.spare(false) && priority.spare(true));
             priority.seek(220*1024);ok(!priority.spare(true));
-            priority.seek(1200*1024);ok(!priority.spare(true));
+            priority.seek(320*1024); // 128 KiB, below the history threshold
+            ok(!priority.spare(false) && priority.textBudget(100)==MediaBuffer.START);
+            ok(priority.textBudget(20)==MediaBuffer.KEEP);
+            priority.seek(390*1024); // 58 KiB: preserve a running job, don't start another
+            ok(priority.textBudget(100)==MediaBuffer.KEEP && priority.textBudget(20)==MediaBuffer.WAIT);
+            priority.seek(430*1024);ok(priority.textBudget(100)==MediaBuffer.WAIT);
+            priority.seek(1200*1024);ok(!priority.spare(true) && priority.textBudget(100)==MediaBuffer.WAIT);
         }
-        priority.shutdown();ok(!priority.spare(true));
+        priority.shutdown();ok(!priority.spare(true) && priority.textBudget(100)==MediaBuffer.WAIT);
         Memory p=new Memory(bytes);p.failOnce=true;
         MediaBuffer b=new MediaBuffer(p,bytes.length,8192);
         try{
@@ -132,7 +138,7 @@ public final class StreamTest {
                 off+=n;
             }
             ok(b.read(dest,0,1)==-1 && b.tell()==bytes.length && p.opens==2);
-            ok(b.buffered()==1000 && b.ahead()==0 && b.spare(false));
+            ok(b.buffered()==1000 && b.ahead()==0 && b.spare(false) && b.textBudget(1)==MediaBuffer.START);
             Random r=new Random(333);
             for(int i=0;i<400;i++){
                 int x=r.nextInt(bytes.length-2000);

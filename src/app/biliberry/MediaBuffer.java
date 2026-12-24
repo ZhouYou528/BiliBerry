@@ -201,6 +201,16 @@ final class MediaBuffer implements SourceStream,Runnable {
         if(!ready || closed || failure!=null || position<first || position>end)return false;
         return end==size || end-position>=(alreadyAllowed?256:384)*1024;
     }
+    // A single public text segment can start earlier than a history write.
+    // Use about three seconds of MP4 for admission and one for an in-flight read.
+    static final int WAIT=0,KEEP=1,START=2;
+    synchronized int textBudget(int seconds){
+        if(!ready || closed || failure!=null || position<first || position>end)return WAIT;
+        if(end==size)return START;
+        int reserve=seconds<=0?48*1024:Math.max(32*1024,Math.min(64*1024,size/seconds));
+        int ahead=end-position;
+        return ahead>=3*reserve?START:ahead>=reserve?KEEP:WAIT;
+    }
     synchronized int ahead(){
         return closed || position<first || position>end?0:(end-position)/1024;
     }

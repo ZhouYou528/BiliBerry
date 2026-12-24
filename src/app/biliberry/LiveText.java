@@ -15,7 +15,11 @@ final class LiveText implements FeedTarget,Runnable {
     private FeedTask job;
     private Catalog segment;
     private int number;
-    private long clock,anchor;
+    private final RollingClock motion=new RollingClock();
+    private long clock,requestedAt;
+    private LiveSamples samples;
+    private boolean retry;
+    private int interruptions,maxGap;
     private boolean paused,queued,allowed;
     private int frameMs=40,visibleCount,slowFrames,fastFrames;
     private int dirtyFrom,dirtyTo,frames;
@@ -34,14 +38,18 @@ final class LiveText implements FeedTarget,Runnable {
     LiveText(BiliBerry app,Playback screen,VideoInfo video,PlayerBar bar,PlayerPrefs prefs){
         this.app=app;this.screen=screen;this.video=video;this.bar=bar;this.prefs=prefs;
     }
+    private void interrupt(){
+        if(job!=null){job.cancel();job=null;interruptions++;}
+        samples=null;
+    }
     private void cancel(){
-        if(job!=null){job.cancel();job=null;}
-        segment=null;number=0;message="";
+        interrupt();
+        segment=null;number=0;message="";retry=false;requestedAt=0;
     }
     void close(){
         cancel();moving=drawn=preview=false;mode=0;screen.setOverlay(0);
         if(frames>0 && frameTimeTotal>0)
-            LogBook.note("DANMAKU paint "+(frames*1000L/frameTimeTotal)+" fps / "+frames+" intervals");
+            LogBook.note("DANMAKU paint "+(frames*1000L/frameTimeTotal)+" fps / "+frames+" intervals / max gap "+maxGap+"ms");
     }
     boolean moving(){return moving;}
     void configure(){
@@ -51,34 +59,41 @@ final class LiveText implements FeedTarget,Runnable {
             mode=2;prefs.change(1,1);bar.notifyUser("画面叠加不可用，已改用底栏");
         }
         if(mode==0)cancel();
-        previewUntil=mode==1?System.currentTimeMillis()+2200L:0;
+        previewUntil=mode==1?System.currentTimeMillis()+800L:0;
         font=null;arrange();
         update(clock);
     }
     private void fetch(int n){
-        cancel();number=n;
+        retry=false;number=n;
         if(n>999 || !AuthData.id(video.cid)){message="当前视频不支持弹幕";return;}
-        message="正在加载弹幕";
+        message=segment==null || segment.count==0?"正在加载弹幕":"";
         Catalog page=new Catalog(Catalog.DANMAKU,video.cid+"/"+video.seconds,n,track.length);
+        page.live=samples=new LiveSamples(track.length);
+        if(segment==null)segment=new Catalog(page.mode,page.query,n,track.length);
         job=new FeedTask(app,this,page,null);
         try{job.start();}
-        catch(Throwable e){job=null;message="弹幕暂不可用";}
+        catch(Throwable e){job=null;samples=null;message="弹幕暂不可用";}
     }
     public void cover(FeedTask task,String path,Bitmap image){}
     public void finish(FeedTask task,Catalog page,boolean cover,String error){
         if(task!=job || page.page!=number)return;
-        job=null;
-        if(error!=null)message="弹幕暂不可用";
+        job=null;page.live=null;samples=null;
+        if(error!=null)message=segment.count>0?"":"弹幕暂不可用";
         else{
             segment=page;arrange();
             message=page.count==0?"这一段暂无弹幕":"";
         }
-        update(clock);bar.refresh();
+        ready();update(clock);bar.refresh();
+    }
+    private void ready(){
+        if(requestedAt==0 || segment==null || segment.count==0)return;
+        LogBook.note("DANMAKU first data "+(System.currentTimeMillis()-requestedAt)+"ms / retries "+interruptions);
+        requestedAt=0;
     }
     private int rows(){return Math.min(lanes.length,prefs.height()/(prefs.font()+9));}
     private void arrange(){
         if(mode!=1)return;
-        font=Font.getDefault().derive(Font.BOLD,prefs.font());
+        if(font==null)font=Font.getDefault().derive(Font.BOLD,prefs.font());
         if(segment==null)return;
         int count=rows(),lane=0;
         for(int i=0;i<count;i++)lanes[i]=-1;
@@ -88,7 +103,7 @@ final class LiveText implements FeedTarget,Runnable {
             if(lanes[lane]>item.second)continue;
             track[i]=(byte)lane;
             lanes[lane]=item.second+prefs.period()/1000;
-            widths[i]=Math.min(460,font.getAdvance(item.title));
+            widths[i]=0;
             lane=(lane+1)%count;
         }
     }
@@ -106,25 +121,39 @@ final class LiveText implements FeedTarget,Runnable {
     void advance(long ms,boolean stop){
         long now=System.currentTimeMillis();
         boolean change=ms!=clock || paused!=stop;
-        if(change || !configured)anchor=now;
+        motion.sample(ms,now,stop);
         paused=stop;
         if(!configured){clock=ms;configure();return;}
-        if(change || screen.spare()!=allowed || (preview && now>=previewUntil))update(ms);
+        if(samples!=null && samples.copyTo(segment)){
+            message="";ready();arrange();change=true;bar.refresh();
+        }
+        if(change || (mode!=0 && (screen.canLoadText(job!=null)!=allowed || (preview && now>=previewUntil)
+                || (moving && !stop && !queued && motion.fresh(now)))))update(ms);
     }
     private void update(long ms){
-        clock=ms;allowed=screen.spare();
+        clock=ms;
         if(mode!=0){
             int n=1+(int)(ms/360000L);
-            if(!allowed && (job!=null || n!=number)){
-                cancel();message="优先缓冲视频";
-            }else if(n!=number)fetch(n);
+            if(n!=number){
+                cancel();number=n;requestedAt=System.currentTimeMillis();interruptions=0;retry=true;
+            }
+            allowed=screen.canLoadText(job!=null);
+            if(!allowed && (job!=null || retry)){
+                // Keep already parsed text on screen while the MP4 recovers.
+                interrupt();retry=true;
+                message=segment==null || segment.count==0?"优先缓冲视频":"";
+            }else if(allowed && retry)fetch(n);
         }
         visibleCount=0;
         if(mode==1 && segment!=null){
             for(int i=0;i<segment.count && visibleCount<visibleRows.length;i++){
                 long age=ms-segment.items[i].second*1000L;
                 if(age<0)break;
-                if(track[i]>=0 && age<prefs.period())visibleRows[visibleCount++]=i;
+                if(track[i]>=0 && age<prefs.period()){
+                    // Do not measure an entire six-minute response on the UI thread.
+                    if(widths[i]==0)widths[i]=Math.min(460,font.getAdvance(segment.items[i].title));
+                    visibleRows[visibleCount++]=i;
+                }
             }
         }
         boolean before=preview,visible=visibleCount>0;
@@ -135,14 +164,13 @@ final class LiveText implements FeedTarget,Runnable {
         if(paused || !moving)lastPaint=0;
         if(repaint && (!queued || !moving || paused || before!=preview))redraw();
     }
-    // One UI callback at a time. Interpolate only a short distance from a real MMAPI reading.
+    // One outstanding UI callback. No decoder or network calls from the paint path.
     long frameTime(long now){
-        if(paused || !screen.animating())return clock;
-        return clock+Math.max(0L,Math.min(350L,now-anchor));
+        return paused || !screen.animating()?clock:motion.at(now);
     }
     public void run(){
         queued=false;
-        if(moving && !paused && screen.animating() && System.currentTimeMillis()-anchor<350L)
+        if(moving && !paused && screen.animating() && motion.fresh(System.currentTimeMillis()))
             redraw();
     }
     private int laneY(int row){
@@ -162,7 +190,8 @@ final class LiveText implements FeedTarget,Runnable {
     }
     private void nextFrame(long start){
         if(!moving || paused || !screen.animating() || queued)return;
-        if(lastPaint>0 && start>lastPaint && start-lastPaint<500L){
+        if(lastPaint>0 && start>lastPaint){
+            maxGap=(int)Math.min(Integer.MAX_VALUE,Math.max((long)maxGap,start-lastPaint));
             frames++;frameTimeTotal+=start-lastPaint;
         }
         lastPaint=start;
@@ -174,10 +203,12 @@ final class LiveText implements FeedTarget,Runnable {
             slowFrames=0;
             if(++fastFrames>=20){frameMs=Math.max(40,frameMs-20);fastFrames=0;}
         }
-        int interval=screen.spare()?frameMs:80;
+        // Painting cached text is local. Never halve its rate just because
+        // the network has no spare bandwidth for history or another request.
+        if(!motion.fresh(start))return;
         try{
             queued=true;
-            app.invokeLater(this,Math.max(16L,interval-cost),false);
+            app.invokeLater(this,Math.max(16L,frameMs-cost),false);
         }catch(RuntimeException unavailable){queued=false;}
     }
     void paint(Graphics g){
@@ -207,5 +238,32 @@ final class LiveText implements FeedTarget,Runnable {
             }
         }finally{g.setGlobalAlpha(alpha);}
         nextFrame(start);
+    }
+}
+
+/** Some MMAPI decoders publish the same timestamp for several polls.
+ * Keep moving between samples, ease small phase errors over the next second,
+ * and freeze if there is no new media timestamp for 1.5 seconds. */
+final class RollingClock {
+    private static final long LIMIT=1500L;
+    private long media=-1,anchor,base,correction;
+    private boolean stopped;
+    boolean fresh(long now){return now>=anchor && now-anchor<LIMIT;}
+    long at(long now){
+        if(stopped)return media;
+        long delta=Math.max(0L,Math.min(LIMIT,now-anchor));
+        return base+delta+correction*Math.min(delta,1000L)/1000L;
+    }
+    void sample(long ms,long now,boolean pause){
+        if(ms==media && stopped==pause && now>=anchor)return;
+        long predicted=at(now);
+        if(media<0 || pause || stopped || ms<media || !fresh(now)
+                || ms-media>LIMIT || Math.abs(ms-predicted)>LIMIT){
+            base=ms;correction=0;
+        }else{
+            base=predicted;
+            correction=Math.max(-120L,Math.min(120L,ms-predicted));
+        }
+        media=ms;anchor=now;stopped=pause;
     }
 }

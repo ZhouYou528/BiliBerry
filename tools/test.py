@@ -63,6 +63,9 @@ with tempfile.TemporaryDirectory() as folder:
 from desktop import log_test, startup_test
 with tempfile.TemporaryDirectory() as folder:
     log_test(Path(folder),HOME,jar,ROOT,call)
+if '--ota' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveOtaTest')
 if '--startup' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call)

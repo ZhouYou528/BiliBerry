@@ -6,7 +6,7 @@ import bbl21.bc.util.encoders.Hex;
 
 /** The manifest contains only a version and ordered length/digest pairs. No remote paths. */
 final class Ota {
-    static final String ROOT="/ZhouYou528/BiliBerry-OTA/main/";
+    static final String ROOT="/ZhouYou528/BiliBerry/ota/";
     final String version;
     final int[] size;
     private final String[] digest;
