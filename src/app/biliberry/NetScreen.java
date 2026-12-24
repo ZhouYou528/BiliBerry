@@ -18,7 +18,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
         if(active!=null || closed || panel.info==null)return;
         previousId=panel.id;previousCid=panel.info.cid;previousPicture=panel.info.picture;
         panel.id=target.bv;listPicture=target.picture;
-        preferred=target.watchCid.length()==0?WatchBook.latest(target.bv):target.watchCid;
+        preferred=target.watchCid;
         retry(false);
     }
     void action(char k){
@@ -35,7 +35,10 @@ final class NetScreen extends MainScreen implements FeedTarget {
         }
     }
     private boolean hidden;
-    private String preferred;
+    private String preferred,cloudId="",cloudCid="";
+    private int position;
+    void cloudProgress(String id,String cid,int seconds){cloudId=id;cloudCid=cid;position=seconds;}
+    int resume(VideoInfo v){return v!=null && cloudId.equals(v.id)?CloudHistory.resume(cloudCid,position,v):0;}
     NetScreen(BiliBerry app,String id,String picture,String cid){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
         this.app=app;listPicture=picture;preferred=cid;
@@ -107,7 +110,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
             if(detailRequest!=null){detailRequest.cancel();detailRequest=null;}
             old.forget();
             panel.info=old.select(index);preferred=panel.info.cid;
-            panel.resume=WatchBook.position(panel.info);panel.playStatus="";
+            panel.resume=resume(panel.info);panel.playStatus="";
         }
         panel.refreshPicture();
     }
@@ -124,7 +127,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
     }
     void played(String result){
         if(!closed && panel.info!=null){
-            panel.resume=WatchBook.position(panel.info);panel.result(result);
+            panel.resume=resume(panel.info);panel.result(result);
         }
     }
     protected boolean keyChar(char c,int status,int time){
@@ -144,9 +147,6 @@ final class NetScreen extends MainScreen implements FeedTarget {
         if(panel.info!=null && (c=='b'||c=='B')){play(true);return true;}
         if(c=='c'||c=='C'){comments();return true;}
         if(panel.info!=null && (c=='p'||c=='P'||c==10||c==13)){play();return true;}
-        if(c=='l'||c=='L'){app.logs();return true;}
-        if(c=='w'||c=='W'){retry(false);return true;}
-        if(c=='t'||c=='T'){retry(true);return true;}
         if(c=='r'||c=='R'||c==13||c==10){retry(offline);return true;}
         return super.keyChar(c,status,time);
     }
@@ -309,28 +309,28 @@ final class ProgressPanel extends BerryField {
     }
     private String error;
     private long elapsed;
-    private final String[] stages={"准备","Wi-Fi","TLS 1.2","API"};
-    private final String[] messages={"准备安全连接","连接 api.bilibili.com","TLS 握手与证书校验","读取公开视频信息"};
+    private final String[] stages={"准备","Wi-Fi","连接","详情"};
+    private final String[] messages={"正在准备","正在通过 Wi-Fi 连接哔哩哔哩","正在建立安全连接","正在获取视频详情"};
     void refreshPicture(){invalidate();}
     void result(String message){playStatus=message;invalidate();}
     void show(int stage,VideoInfo data,String failure,long ms){
         step=stage;info=data;error=failure;elapsed=ms;picking=more=intro=false;
-        resume=data==null?0:WatchBook.position(data);
+        resume=screen.resume(data);
         invalidate();
     }
     private String hint(){
         if(error.startsWith("CERT DATE / EARLY"))return "手机时间早于证书生效日，请校准日期、时间和时区。";
         if(error.startsWith("CERT DATE / LATE"))return "请校准时间。若时间正确，需更新证书。";
         if(error.startsWith("CERT DATE"))return "请校准手机日期和时间，并检查证书有效期。";
-        if(error.startsWith("CERT"))return "证书与测试版不匹配，已停止连接。请反馈错误。";
+        if(error.startsWith("CERT"))return "无法校验服务器证书，请检查时间或更新应用。";
         if(error.startsWith("PERMISSION"))return "请检查 BiliBerry 的网络权限和设备策略。";
         if(error.equals("Wi-Fi busy"))return "上一条连接仍在关闭，请稍后按 R 重试。";
         if(step==1)return "请检查 Wi-Fi 和互联网连接，再按 R 重试。";
-        if(error.indexOf("[E0")>=0)return "本地 TLS 组件加载失败，按 L 查看日志。";
-        if(step==2)return "握手未完成，按 L 查看出错步骤和详情。";
+        if(error.indexOf("[E0")>=0)return "安全连接组件加载失败，请重启应用。";
+        if(step==2)return "安全连接未完成，请检查时间和网络后重试。";
         if(error.startsWith("API -404"))return "视频不存在或不可用，请核对 BV 号大小写。";
         if(error.startsWith("HTTP")||error.startsWith("API"))return "服务器返回异常，请记录错误码。";
-        return "请记录错误信息，按返回键可继续离线测试。";
+        return "请稍后重试或换一个视频。";
     }
     private final String[] checks={"证书","P-256","P-384","字节队列","压缩接口","摘要输出",
         "记录流","摘要缓存","握手消息","会话参数","协议对象","首条消息"};
@@ -370,9 +370,9 @@ final class ProgressPanel extends BerryField {
         text(g,probeFailure.length()>0?probeFailure:count==10?"客户端和服务器问候样本均通过":"? 表示尚未完成",
              22,322,w-44,small,Pink.INK);
         text(g,"类复查   "+(done?links:"等待分段检查完成"),22,358,w-44,key,Pink.WINE);
-        String hint=pass?"按 W 通过 Wi-Fi 查询 B 站视频信息。":"请拍下本页，按 L 可查看完整日志。";
+        String hint=pass?"连接组件自检通过。":"请在高级选项中查看诊断记录。";
         text(g,done?hint:"所有检查均在本机运行，无需 Wi-Fi。",22,394,w-44,small,Pink.SECOND);
-        foot(g,done?"W  联网      R  重测      L  日志      Back  返回":"Back  取消并返回");
+        foot(g,done?"R  重测      Back  返回":"Back  取消并返回");
     }
     private void paintLocal(Graphics g){
         int w=getWidth();
@@ -409,7 +409,7 @@ final class ProgressPanel extends BerryField {
         if(more){actions(g);return;}
         if(picking){parts(g,getWidth());return;}
         if(local){paintLocal(g);return;}
-        int w=getWidth();head(g,"Wi-Fi   /   v"+BiliBerry.VERSION);
+        int w=getWidth();head(g,"Wi-Fi");
         text(g,"视频详情",24,85,274,med,Pink.INK);
         right(g,id,w-24,89,small,Pink.SECOND);
         if(info!=null){
@@ -467,9 +467,9 @@ final class ProgressPanel extends BerryField {
             text(g,"api.bilibili.com   /   "+elapsed+" ms",40,357,w-80,small,Pink.SECOND);
         }else{
             text(g,messages[step],40,229,w-80,med,Pink.INK);
-            text(g,"匿名请求    /    api.bilibili.com",40,287,w-80,small,Pink.WINE);
-            text(g,"只读取视频信息，不下载视频。",40,343,w-80,small,Pink.SECOND);
+            text(g,"正在加载视频信息…",40,287,w-80,small,Pink.WINE);
+            text(g,"按 Back 可随时返回",40,343,w-80,small,Pink.SECOND);
         }
-        foot(g,error==null?"L  查看日志        Back  取消并返回":"L  查看日志       R  重试       Back  返回");
+        foot(g,error==null?"Back  取消并返回":"R  重试       Back  返回");
     }
 }

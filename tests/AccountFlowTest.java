@@ -104,8 +104,9 @@ final class BiliBerry {
     void switchAccount(Account next){exitAccount();account=next;home.resetFeed();}
     void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
     boolean playerActive(){return false;}
-    void updates(){update=new UpdateScreen(this);}void search(){opened="search";}void logs(){}void play(int n,boolean b){}void enterVideo(){}
-    void network(boolean local){}void network(boolean local,String bv,String picture,String cid){opened=bv;}
+    void inspectInstaller(){update=new UpdateScreen(this);update.inspect();}
+    void updates(){update=new UpdateScreen(this);}void search(){opened="search";}void logs(){opened="logs";}void play(int n,boolean b){}void enterVideo(){}
+    void network(boolean local){opened=local?"self":"net";}void network(boolean local,String bv,String picture,String cid,int at){opened=bv;seek=at;}
 }
 final class FeedTask {
     final FeedTarget owner;final Catalog page;

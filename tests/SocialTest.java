@@ -30,6 +30,22 @@ public final class SocialTest {
         ok(user.path(stats).equals("/x/web-interface/nav/stat"));
         ok(user.path(new Catalog(Catalog.FOLDERS,"42",3)).endsWith("&type=2&rid=42"));
         reject(()->user.path(new Catalog(Catalog.FOLDERS,"3&rid=5",1)));
+        String item="{\"history\":{\"bvid\":\""+VideoInfo.ID+"\",\"business\":\"archive\",\"cid\":88,\"page\":2,\"part\":\"Part\"},"
+            +"\"title\":\"Title\",\"author_name\":\"UP\",\"duration\":120,\"progress\":36}";
+        String page="{\"list\":["+item+","+item.replace("\"cid\":88","\"cid\":89").replace(":36}",":-1}")+","
+            +item.replace("archive","live")+"],\"cursor\":{\"max\":83,\"business\":\"archive\",\"view_at\":12345}}";
+        Catalog hist=AccountTest.page(Catalog.HISTORY,page);
+        ok(hist.count==2 && hist.more && hist.items[0].title.startsWith("P2") && hist.items[0].second==36);
+        ok(hist.items[0].watchCid.equals("88") && hist.items[0].owner.equals("UP"));
+        ok(hist.items[1].second==0 && hist.items[1].stat.equals("已看完"));
+        ok(hist.personal() && user.path(hist).equals("/x/web-interface/history/cursor?type=archive&ps=10"));
+        ok(user.path(new Catalog(Catalog.HISTORY,hist.offset,2)).endsWith("&max=83&view_at=12345&business=archive"));
+        reject(()->user.path(new Catalog(Catalog.HISTORY,"83/1/other&flag=1",2)));
+        reject(()->user.path(new Catalog(Catalog.HISTORY,"",2)));
+        reject(()->hist.path());
+        Catalog loop=new Catalog(Catalog.HISTORY,hist.offset,2);
+        loop.parse("{\"code\":0,\"data\":"+page+"}");ok(!loop.more);
+        ok(!AccountTest.page(Catalog.HISTORY,"{\"list\":[]}").more);
         Catalog later=AccountTest.page(Catalog.LATER,"{\"list\":[{\"aid\":42,"+AccountTest.video+"}]}");
         ok(later.count==1 && later.items[0].aid.equals("42") && user.path(later).equals("/x/v2/history/toview"));
         Catalog thread=AccountTest.page(Catalog.THREAD,"{\"page\":{\"count\":40},\"replies\":[{\"rpid_str\":\"1234567890123456\","

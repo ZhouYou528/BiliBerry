@@ -97,9 +97,8 @@ public final class PlaybackTest implements InvocationHandler {
         Manager.player=engine;
         VideoInfo video=new VideoInfo();
         video.id=VideoInfo.ID;video.cid="1001";video.title="sample";video.seconds="317";
-        WatchBook.record(video,25,false);
         BiliBerry app=new BiliBerry();
-        Playback view=new Playback(app,2,false,video,WatchBook.position(video));
+        Playback view=new Playback(app,2,false,video,25);
         Thread t=new Thread(view);t.setDaemon(true);t.start();
         expect("realize");expect("control:VideoControl");expect("prefetch");
         expect("display:"+VideoControl.USE_GUI_PRIMITIVE);expect("setDisplaySize");expect("setVisible");
@@ -112,13 +111,13 @@ public final class PlaybackTest implements InvocationHandler {
         }
         check(view.keyChar(' ',0,0));expect("start");
         if(reject){
-            check(WatchBook.position(video)==25);
+            check(javax.microedition.rms.RecordStore.watchData==null);
             listener.playerUpdate(engine,PlayerListener.END_OF_MEDIA,null);
         }
         else view.cancel();
         expect("removePlayerListener");expect("close");t.join(3000);
         check(!t.isAlive() && (reject?"END":"STOP").equals(app.result));
-        check(WatchBook.position(video)==(reject?0:15));
+        check(javax.microedition.rms.RecordStore.watchData==null);
         check(MediaConnection.cancelled && events.isEmpty());
     }
     public static void main(String[] args) throws Exception {

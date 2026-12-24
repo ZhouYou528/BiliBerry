@@ -73,12 +73,21 @@ public final class KeyboardTest {
         n.keyChar('Y',0,0);ok(app.change.kind==Change.COIN);
         n.onClose();ok(!view.more);
         n.keyChar('A',0,0);ok(app.change.kind==Change.LIKE);
+        n.cloudProgress(VideoInfo.ID,"109",34);ok(n.resume(view.info)==34);
+        n.cloudProgress(VideoInfo.ID,"105",34);ok(n.resume(view.info)==0);
         n.playAt(92);ok(app.seek==92);n.playAt(120);ok(app.seek==92);
     }
     static void social()throws Exception{
         BiliBerry app=new BiliBerry();Home h=app.home;h.start();
         app.switchAccount(new Account(AccountTest.nav(),AccountTest.session,AccountTest.key));
         app.job.complete("{\"item\":[]}");
+        press(h,"Y");ok(app.job.page.mode==Catalog.HISTORY);
+        String data="{\"list\":[{\"history\":{\"bvid\":\""+VideoInfo.ID+"\",\"business\":\"archive\",\"cid\":105},"
+            +"\"title\":\"Demo\",\"progress\":22,\"duration\":160}],\"cursor\":{\"business\":\"archive\",\"max\":9,\"view_at\":23}}";
+        app.job.complete(data);press(h,"\r");ok(app.opened.equals(VideoInfo.ID) && app.seek==22);
+        ok(!h.keyChar('x',0,0));press(h," ");ok(app.job.page.query.equals("9/23/archive"));
+        app.job.complete("{\"list\":[]}");press(h,"p");ok(app.job.page.page==1);
+        app.job.complete(data);
         press(h,"i");
         ok(app.job.page.mode==Catalog.STATS);
         LoginScreen profile=app.screen;
@@ -146,7 +155,16 @@ public final class KeyboardTest {
         press(app.home,"U");UpdateScreen u=app.update;
         UpdatePanel p=(UpdatePanel)u.field;
         u.keyChar('I',0,0);ok(!p.checking && Registry.calls==0);
-        u.keyChar('t',0,0);waitFor(p);ok(p.message.contains("打开") && Registry.calls==0);
+        ok(!u.keyChar('t',0,0) && !p.checking && Registry.calls==0);
+        u.onClose();
+        press(app.home,"MAL");ok("logs".equals(app.opened));
+        press(app.home,"T");ok("self".equals(app.opened));
+        press(app.home,"I");
+        p=(UpdatePanel)app.update.field;
+        waitFor(p);ok(p.diagnostic && p.message.contains("打开") && Registry.calls==0);
+        app.update.onClose();app.home.onClose();app.home.onClose();
+        ok(!app.home.keyChar('l',0,0) && !app.home.keyChar('t',0,0));
+        press(app.home,"U");u=app.update;p=(UpdatePanel)u.field;
         u.show(null,new OtaFiles(),null);p.files.invalid=true;
         u.keyChar('I',0,0);waitFor(p);ok(!p.queued && Registry.calls==0);
         ok(p.files==null);u.show(null,new OtaFiles(),null);

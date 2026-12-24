@@ -15,7 +15,7 @@ python3 tools/release.py --zip
 | `python3 tools/test.py --covers` | 列表小图和详情大图 |
 | `python3 tools/test.py --catalog` | 热门、评论和中英文搜索分页 |
 | `python3 tools/test.py --social` | 匿名检查头像、视频统计、相关视频、楼中楼和两段弹幕 |
-| `python3 tools/test.py --account` | 生成二维码、查询未扫码状态、访客推荐、公开收藏和未登录动态响应 |
+| `python3 tools/test.py --account` | 生成二维码、查询未扫码状态、访客推荐、公开收藏、动态和观看历史的未登录响应 |
 | `python3 tools/test.py --parts` | 多 P 视频的解析、重新定位及第 2 P 的 360p 播放地址 |
 | `python3 tools/test.py --startup` | 从详情到播放地址和 MP4 索引 |
 
@@ -29,7 +29,12 @@ python3 tools/release.py --zip
 
 真机测试时，按 I 扫码并确认，查看 G 推荐、D 关注动态，按 F 打开自己的收藏夹并播放一个公开视频。按 I 后按 X 退出，检查首页切回热门。不要上传二维码、登录链接或 Cookie。
 
+观看历史只读。用模拟响应验证分页、忽略非视频条目、分 P 匹配、续播与清理旧记录库。真机按 Y 打开账号历史，选择一条有进度的分 P 视频，核对集数与续播位置。
+
 ## 诊断代码
+
+首页按 M → A 进入高级选项，按 L 打开日志，T 离线自检，W 联网测试，I 检测系统安装程序。安装检测不会下载或调用安装程序。
+
 
 | 步骤 | 含义 |
 | --- | --- |

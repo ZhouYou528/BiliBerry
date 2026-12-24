@@ -81,6 +81,14 @@ def compile_test(folder, javac, api, root, call):
 RMS='''public class RecordStore {
     public static boolean deny;
     public static byte[] data,watchData;
+    public static String[] listRecordStores(){
+        if(deny)throw new SecurityException();
+        return watchData==null?new String[]{"other"}:new String[]{"other","BiliBerryWatch"};
+    }
+    public static void deleteRecordStore(String id){
+        if(!"BiliBerryWatch".equals(id))throw new AssertionError();
+        watchData=null;
+    }
     private boolean watch;
     private byte[] current(){return watch?watchData:data;}
     public static RecordStore openRecordStore(String id,boolean create) {

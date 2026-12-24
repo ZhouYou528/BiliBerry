@@ -43,7 +43,7 @@ abstract class BerryField extends Field {
         g.fillRoundRect(22,21,49,32,11,11);
         g.setColor(Pink.MAIN);g.fillRoundRect(27,26,39,22,7,7);
         for(int i=0;i<9;i++)rect(g,43+i,31+i/2,1,12-i,Pink.WHITE);
-        text(g,"BiliBerry",85,14,235,big,Pink.INK);
+        text(g,"BiliBerry",85,17,235,big,Pink.INK);
         right(g,caption,w-23,21,key,Pink.INK);
     }
     private Font compact;

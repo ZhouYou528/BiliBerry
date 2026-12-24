@@ -35,6 +35,7 @@ final class Account {
         credential();
         if(page.page<1 || page.page>999)throw new IOException("page");
         switch(page.mode){
+        case Catalog.HISTORY:return CloudHistory.path(page);
         case Catalog.STATS:return "/x/web-interface/nav/stat";
         case Catalog.LATER:
             return "/x/v2/history/toview";

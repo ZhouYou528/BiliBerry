@@ -21,8 +21,12 @@ final class UpdateScreen extends MainScreen {
         panel.message=null;panel.queued=false;panel.busy=true;panel.reused=0;panel.error=null;panel.index=download?0:-1;
         panel.files=null;panel.redraw();app.startUpdate(download?panel.info:null);
     }
+    void inspect(){
+        panel.diagnostic=true;dispatch(true);
+    }
     void choose(){
         if(panel.busy || panel.checking)return;
+        if(panel.diagnostic){inspect();return;}
         if(panel.exit){app.leaveForUpdate(this);return;}
         if(panel.queued){onClose();return;}
         if(panel.files!=null){install();return;}
@@ -85,8 +89,11 @@ final class UpdateScreen extends MainScreen {
     protected boolean keyChar(char c,int flags,int time){
         char k=Character.toLowerCase(c);
         if(panel.checking)return super.keyChar(c,flags,time);
+        if(panel.diagnostic){
+            if(k=='r' || k==10 || k==13){inspect();return true;}
+            return super.keyChar(c,flags,time);
+        }
         if(k=='x' && panel.exit){app.leaveForUpdate(this);return true;}
-        if(k=='t' && !panel.queued){dispatch(true);return true;}
         if(k=='r'){run(false);return true;}
         if(k=='d'){run(true);return true;}
         if(k=='i' && !panel.busy && panel.files!=null){install();return true;}
@@ -104,7 +111,7 @@ final class UpdatePanel extends BerryField {
     OtaFiles files;
     String error;
     String message;
-    boolean busy,queued,exit;
+    boolean busy,queued,exit,diagnostic;
     volatile boolean checking;
     int index=-1,reused;
     UpdatePanel(UpdateScreen s){screen=s;}
@@ -119,7 +126,18 @@ final class UpdatePanel extends BerryField {
         return super.touchEvent(event);
     }
     protected void paint(Graphics g){
-        int w=getWidth();head(g,"软件更新");
+        int w=getWidth();
+        if(diagnostic){
+            head(g,"高级选项   /   安装检测");
+            text(g,"系统安装程序",28,94,w-60,med,Pink.INK);
+            card(g,20,138,w-40,184,Pink.WHITE,Pink.LINE);
+            text(g,checking?"正在检测…":message==null?"请重试":message,41,178,w-82,key,Pink.WINE);
+            text(g,"仅查询系统支持情况，不会下载或安装。",41,246,w-82,small,Pink.SECOND);
+            card(g,20,348,w-40,63,Pink.MAIN,Pink.MAIN);
+            text(g,"R   重新检测",45,365,w-87,med,Pink.INK);
+            foot(g,"R  重新检测     Back  返回");return;
+        }
+        head(g,"软件更新");
         text(g,"已安装   v"+BiliBerry.VERSION,25,90,w-40,key,Pink.SECOND);
         right(g,"Wi-Fi",w-25,90,key,Pink.WINE);
         card(g,20,138,w-40,184,Pink.WHITE,Pink.LINE);
@@ -138,6 +156,6 @@ final class UpdatePanel extends BerryField {
         card(g,20,348,w-40,63,busy?Pink.LINE:Pink.MAIN,Pink.LINE);
         text(g,busy || checking?"请稍候…":exit?"X   退出并继续安装":queued?"返回首页":ready?"I   打开安装程序":offer?"D   下载并校验  "+info.version:"R   再次检查",45,365,w-87,med,Pink.INK);
         foot(g,busy || checking?"Back  取消":exit?"X 退出并继续安装    Back 返回":queued?"回车 / Back 返回":
-            (ready?"I 安装":offer?"D 下载":"回车 检查")+"    T 安装检测    R 刷新    Back 返回");
+            (ready?"I 安装":offer?"D 下载":"回车 检查")+"    R 刷新    Back 返回");
     }
 }

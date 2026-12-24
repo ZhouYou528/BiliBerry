@@ -29,9 +29,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile boolean displaying;
     private static final String KEYS="空格 暂停/继续   J −10秒   L +10秒   Back 返回";
     private final int resume;
-    private int seekBy,lastSecond,keepUntil;
-    private long nextSave;
-    private boolean playing;
+    private int seekBy,lastSecond;
     private final Object gate = new Object();
     private volatile boolean cancelled;
     private boolean wantPause, ended;
@@ -160,20 +158,6 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }catch(RuntimeException ignored){}
         return lastSecond;
     }
-    private void saveProgress(Player player,boolean complete){
-        if(online==null || !playing)return;
-        lastSecond=complete?0:second(player);
-        remember(complete);
-    }
-    private void remember(boolean complete){
-        nextSave=System.currentTimeMillis()+30000L;
-        // If this decoder refused to resume, don't erase an existing position
-        // just because playback restarted at zero. B explicitly resets it.
-        if(!complete && lastSecond<keepUntil)return;
-        keepUntil=0;
-        try{WatchBook.record(online,lastSecond,complete);}
-        catch(RuntimeException e){LogBook.note("WATCH progress unavailable");}
-    }
     private void seekStatus(final String value){
         app.invokeLater(new Runnable(){
             public void run(){
@@ -220,14 +204,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             if(!paused && !next)checkClock(p,now);
             if(online!=null && jump!=0 && seek(p,second(p)+jump)){
                 budget=Math.max(0L,duration-lastSecond)*1000L+120000L;
-                keepUntil=0;
-                if(paused)remember(false);
             }
-            if(online!=null && !paused && now>=nextSave)saveProgress(p,false);
             if (budget<=0) throw new Exception("playback timeout");
             if (paused!=next) {
                 if (next) {
-                    stage="PAUSE"; p.stop();saveProgress(p,false);
+                    stage="PAUSE"; p.stop();
                 } else {
                     stage="RESUME"; p.start();
                 }
@@ -236,7 +217,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
     }
     private String friendly(String why){
-        if(why==null)return "播放失败，按 L 查日志";
+        if(why==null)return "播放失败，请稍后重试";
         if(why.startsWith("CERT"))return "证书校验失败，请检查日期和时间";
         if(why.startsWith("API ")||why.startsWith("CDN 4"))return "当前视频不可用，未登录或地址过期";
         if(why.equals("DASH")||why.equals("FORMAT"))return "未提供 360p 单文件 MP4";
@@ -245,10 +226,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         if(why.equals("RANGE"))return "服务器不支持所需的分段读取";
         if(why.startsWith("MP4"))return "文件过大或 MP4 结构不符";
         if(why.startsWith("CDN")||why.startsWith("Wi-Fi")||why.equals("TIMEOUT"))return "连接中断，按回车重试";
-        return "请按 L 查看日志或换一个视频";
+        return "播放失败，请重试或换一个视频";
     }
     public void run() {
-        String state="STOP", detail="Back / interrupted";
+        String state="STOP", detail=online==null?"Back / interrupted":"";
         InputStream in=null;
         ProbeSource source=null;
         Player p=null;
@@ -316,14 +297,12 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 prefetch+=System.currentTimeMillis()-before;
             }
             if (cancelled) return;
-            if(online!=null && resume>0 && !seek(p,resume))keepUntil=resume;
+            if(online!=null && resume>0)seek(p,resume);
             if(cancelled)return;
             long starting=System.currentTimeMillis();
             stage="START"; p.start();
             startedAt=System.currentTimeMillis();
             long startup=startedAt-start;
-            playing=true;
-            if(online!=null)remember(false);
             if(remote!=null){
                 timings="detailTLS "+online.detailTLS+" / URL "+(url-start)+" / buffer "+(buffered-url)
                     +" (TLS "+media.firstTLS+") / create "+(created-buffered)+" / realize "+(realized-created)
@@ -345,14 +324,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 if(online!=null){
                     String why=remote==null?null:remote.stream.error();
                     if(why==null)why=e.getMessage();
-                    detail=stage+" / "+friendly(why);
+                    detail=friendly(why);
                 }
                 if (source!=null) detail+=" / "+source.stream.summary();
             }
         } finally {
-            if(p!=null && playing && online!=null){
-                try{saveProgress(p,ended);}catch(Throwable e){LogBook.failure("WATCH",e);}
-            }
             if(remote!=null){
                 remote.disconnect();
                 LogBook.note("MEDIA "+state+" / "+remote.stream.summary());

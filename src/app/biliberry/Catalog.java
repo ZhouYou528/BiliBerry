@@ -12,10 +12,11 @@ final class Catalog {
     String offset="",viewer="";
     private boolean visible,video;
     private String kind="";
-    static boolean personal(int m){return m==STATS || m==LATER || m>=RECOMMEND && m<=FAVORITES;}
+    static boolean personal(int m){return m==HISTORY || m==STATS || m==LATER || m>=RECOMMEND && m<=FAVORITES;}
     boolean personal(){return personal(mode);}
     boolean discussion(){return mode==COMMENTS || mode==THREAD;}
     final int mode,page;
+    private final CloudHistory history;
     final String query;
     final Item[] items;
     int count;
@@ -24,6 +25,7 @@ final class Catalog {
     private int seen;
     private Item current;
     Catalog(int mode,String query,int page){
+        history=mode==HISTORY?new CloudHistory():null;
         this.mode=mode;this.query=query;this.page=page;items=new Item[mode==LATER?100:mode==DANMAKU?36:mode==SEARCH||mode==DYNAMIC||mode==RELATED?20:LIMIT];
     }
     static String encode(String text)throws IOException{
@@ -71,6 +73,10 @@ final class Catalog {
     void finish()throws IOException{
         VideoInfo.checkCode(code);
         if(mode==RECOMMEND)more=seen>0;
+        if(history!=null){
+            offset=history.cursor();
+            more=seen>0 && page<100 && CloudHistory.valid(offset) && !offset.equals(query);
+        }
         if(mode==DYNAMIC)more=more && AuthData.id(offset) && !offset.equals(query) && page<100;
         if(mode==SEARCH)more=VideoInfo.digits(pages)?number(pages)>page:seen>=items.length;
         if(discussion())more=VideoInfo.digits(total)?number(total)>page*LIMIT:seen>=items.length;
@@ -81,14 +87,19 @@ final class Catalog {
     }
     int child(int level,String key){
         if(level==1 && "data".equals(key))return mode==RELATED?10:2;
+        if(history!=null){
+            if(level==2 && "cursor".equals(key))return 22;
+            if(level==11 && "history".equals(key))return 23;
+        }
         if(level==2){
             if((mode==RECOMMEND && "item".equals(key)) || (mode==DYNAMIC && "items".equals(key))
                 || (mode==FAVORITES && "medias".equals(key)) || (mode==FOLDERS && "list".equals(key)))return 10;
-            if(((mode==HOT || mode==LATER) && "list".equals(key)) || (mode==SEARCH && "result".equals(key))
+            if(((mode==HOT || mode==LATER || mode==HISTORY) && "list".equals(key)) || (mode==SEARCH && "result".equals(key))
                 || (discussion() && "replies".equals(key)))return 10;
             if(discussion() && "page".equals(key))return 12;
         }
         if(level==10 && count<items.length){
+            if(history!=null)history.start();
             current=new Item();visible=mode!=DYNAMIC;video=false;kind="";return 11;
         }
         if(mode==DYNAMIC){
@@ -109,6 +120,7 @@ final class Catalog {
     }
     boolean wants(int level,String k){
         if(level==1)return k.equals("code");
+        if(history!=null)return history.wants(level,k);
         if(level==2 && mode==STATS)return k.equals("following")||k.equals("follower")||k.equals("dynamic_count");
         if(level==2)return k.equals("no_more")||k.equals("numPages")||k.equals("has_more")||k.equals("offset")||k.equals("mid");
         if(level==18)return k.equals("type");
@@ -121,6 +133,7 @@ final class Catalog {
     }
     void field(int level,String k,String v){
         if(level==1 && k.equals("code"))code=v;
+        if(history!=null && level!=10){history.field(level,k,v,current);return;}
         if(level==2){
             if(mode==STATS && v.length()<=12 && VideoInfo.digits(v)){
                 if(k.equals("following"))following=v;
@@ -139,7 +152,8 @@ final class Catalog {
             seen++;
             if(accepted()){
                 boolean duplicate=false;
-                if(!discussion() && mode!=FOLDERS)for(int i=0;i<count;i++)if(current.bv.equals(items[i].bv))duplicate=true;
+                if(!discussion() && mode!=FOLDERS)for(int i=0;i<count;i++)if(current.bv.equals(items[i].bv) &&
+                    (history==null || current.watchCid.equals(items[i].watchCid)))duplicate=true;
                 if(!duplicate)items[count++]=current;
             }
             current=null;
@@ -168,6 +182,7 @@ final class Catalog {
         }
     }
     private boolean accepted(){
+        if(history!=null)return history.accept(current);
         if(current.title.length()==0)return false;
         if(discussion())return true;
         if(mode==RELATED && current.bv.equals(query))return false;

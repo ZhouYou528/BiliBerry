@@ -79,44 +79,16 @@ public final class CatalogTest {
         byte[] jpeg={(byte)255,(byte)216,(byte)255,(byte)192,0,8,8,0,(byte)162,1,32,1};
         ok(FeedWire.validJpeg(jpeg,true) && !FeedWire.thumbnail(jpeg));
     }
-    private static void restartHistory()throws Exception{
-        for(String field:new String[]{"loaded","count","rows"}){
-            java.lang.reflect.Field f=WatchBook.class.getDeclaredField(field);f.setAccessible(true);
-            if(field.equals("loaded"))f.setBoolean(null,false);
-            else if(field.equals("count"))f.setInt(null,0);
-            else java.util.Arrays.fill((Object[])f.get(null),null);
-        }
-    }
     static void history()throws Exception{
-        String id=VideoInfo.ID;
-        VideoInfo v=VideoInfo.parse("{\"code\":0,\"data\":{\"bvid\":\""+id+"\",\"title\":\"test\",\"pages\":["+
-            "{\"cid\":1,\"duration\":60},{\"cid\":2,\"duration\":200,\"part\":\"第二集\"}]}}",id);
-        VideoInfo second=v.select(1);
-        WatchBook.record(v,18,false);WatchBook.record(second,100,false);
-        restartHistory();
-        ok(WatchBook.position(v)==18 && WatchBook.position(second)==100 && WatchBook.latest(id).equals("2"));
-        Catalog c=new Catalog(Catalog.HISTORY,"",1);WatchBook.page(c);
-        ok(c.count==2 && c.items[0].watchCid.equals("2") && c.items[0].title.contains("第二集"));
-        ok(c.items[0].stat.contains("1:40") && c.items[1].stat.contains("0:18"));
-        WatchBook.record(v,4,false);ok(WatchBook.position(v)==0);
-        WatchBook.record(v,55,false);ok(WatchBook.position(v)==0);
-        WatchBook.record(v,5,false);ok(WatchBook.position(v)==5);
-        WatchBook.record(v,16,true);ok(WatchBook.position(v)==0 && WatchBook.position(second)==100);
-        for(int i=10;i<=40;i++){
-            v.id="BV12345678"+i;WatchBook.record(v,10,false);
-        }
-        restartHistory();
-        ok(RecordStore.watchData.length<=32768 && WatchBook.latest(id).equals("") && WatchBook.latest("BV1234567810").equals(""));
-        for(int n=1;n<=3;n++){
-            c=new Catalog(Catalog.HISTORY,"",n);WatchBook.page(c);
-            ok(c.count==10 && c.more==(n<3) && c.items[9].bv.equals("BV12345678"+(41-n*10)));
-        }
-        RecordStore.deny=true;
-        ok(!WatchBook.clear() && WatchBook.position(v)==10);
+        RecordStore.data=new byte[]{9};
+        RecordStore.watchData=new byte[]{1,2};
+        RecordStore.deny=true;ok(!CloudHistory.removeLegacy() && RecordStore.watchData!=null);
         RecordStore.deny=false;
-        ok(WatchBook.clear());restartHistory();
-        c=new Catalog(Catalog.HISTORY,"",1);WatchBook.page(c);
-        ok(c.count==0 && !c.more && WatchBook.position(v)==0);
+        ok(CloudHistory.removeLegacy() && RecordStore.watchData==null);
+        ok(CloudHistory.removeLegacy() && RecordStore.data[0]==9);
+        VideoInfo v=new VideoInfo();v.cid="99";v.seconds="100";
+        ok(CloudHistory.resume("99",25,v)==25 && CloudHistory.resume("98",25,v)==0);
+        ok(CloudHistory.resume("99",4,v)==0 && CloudHistory.resume("99",95,v)==0);
     }
     public static void main(String[] args)throws Exception{
         lists();searches();history();
@@ -124,6 +96,6 @@ public final class CatalogTest {
         ok(ApiTLS.trusted(ApiTLS.IMAGES,pin) && !ApiTLS.trusted(ApiTLS.HOST,pin));
         ok(ApiTLS.trusted(ApiTLS.IMAGE_ALT,pin) && !ApiTLS.trusted("i3.hdslb.com",pin));
         ok(!ApiTLS.trusted(ApiTLS.IMAGES,Files.readAllBytes(Paths.get(args[0],"api-checked.der"))));
-        System.out.println("PASS / "+n+" tests for catalog, comments, thumbnails, visitor headers, limits, local search and watch history");
+        System.out.println("PASS / "+n+" tests for catalog, comments, thumbnails, visitor headers, limits, local search, legacy cleanup and account resume");
     }
 }

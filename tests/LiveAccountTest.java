@@ -36,5 +36,11 @@ public final class LiveAccountTest {
             throw new AssertionError();
         }catch(IOException e){ok("API -101".equals(e.getMessage()));}
         System.out.println("PASS / anonymous access to account dynamics rejected");
+        Catalog history=new Catalog(Catalog.HISTORY,"",1);
+        try{
+            history.parse(get(CloudHistory.path(history)));
+            throw new AssertionError();
+        }catch(IOException e){ok("API -101".equals(e.getMessage()));}
+        System.out.println("PASS / account video history requires sign-in");
     }
 }

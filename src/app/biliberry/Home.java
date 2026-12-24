@@ -20,7 +20,6 @@ final class Home extends MainScreen {
     void offer(String version){panel.offer(version);}
     void resetFeed(){panel.resetFeed();}
     void tab(int mode){panel.tab(mode);}
-    void refreshHistory(){panel.refreshHistory();}
     void results(String query){panel.request(Catalog.SEARCH,query,1);}
     void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
     protected void onObscured(){super.onObscured();if(launched)pauseFeed();}
@@ -31,11 +30,11 @@ final class Home extends MainScreen {
         char k=Character.toLowerCase(c);
         if(c==10||c==13){panel.choose();return true;}
         if(k=='j'||k=='k'){panel.move(k=='j'?1:-1);return true;}
+        if(panel.menuKey(k))return true;
         if(k=='q'){panel.keys();return true;}
         if(c==' '){panel.next(1);return true;}
         if(k=='p'){panel.next(-1);return true;}
         if(k=='r'){panel.retry();return true;}
-        if(k=='l'){app.logs();return true;}
         if(panel.child){
             if(k=='t'){panel.thread();return true;}
             if(k=='w'||k=='a'||k=='x'){panel.action(k);return true;}
@@ -50,10 +49,8 @@ final class Home extends MainScreen {
             if(k=='s'){app.search();return true;}
             if(k=='h'){panel.tab(0);return true;}
             if(k=='y'){panel.tab(Catalog.HISTORY);return true;}
-            if(k=='x' && panel.clearHistory())return true;
             if(k=='m'){panel.menu();return true;}
-            int tool="vwabntl".indexOf(k);
-            if(tool>=0){panel.tool(tool);return true;}
+            if(k=='v'){app.enterVideo();return true;}
         }
         return super.keyChar(c,flags,time);
     }
