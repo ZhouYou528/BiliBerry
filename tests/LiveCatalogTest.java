@@ -36,7 +36,11 @@ public final class LiveCatalogTest {
         if(comments.count>0)ok(comments.items[0].title.length()>0);
         System.out.println("PASS / public lists, small covers, detail and public replies");
         // Search can be refused independently of the catalog and cover CDN.
-        ok(load(1,"黑莓",1).count>0);
-        System.out.println("PASS / Chinese search");
+        Catalog zh=load(1,"黑莓",1);
+        ok(zh.count>0 && zh.more);
+        Catalog next=load(1,"黑莓",2);
+        ok(next.count>0 && !next.items[0].bv.equals(zh.items[0].bv));
+        ok(load(1,"BlackBerry",1).count>0);
+        System.out.println("PASS / Chinese, English and page 2");
     }
 }

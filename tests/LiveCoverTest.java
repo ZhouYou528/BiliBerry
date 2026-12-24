@@ -24,7 +24,7 @@ public final class LiveCoverTest implements FeedTarget {
         job.start();
         if(!ready.await(30,java.util.concurrent.TimeUnit.SECONDS) || failure!=null || cache.get(path)==null)
             throw new AssertionError("detail callback "+failure);
-        System.out.println("Detail worker, desktop decode and cache / "+(System.currentTimeMillis()-start)+"ms");
+        System.out.println("Detail 288x162, desktop decode and callback / "+(System.currentTimeMillis()-start)+"ms");
     }
     private static void check(FeedWire wire,String path)throws Exception{
         long start=System.currentTimeMillis();

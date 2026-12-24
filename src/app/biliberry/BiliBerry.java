@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** The home feed uses Wi-Fi only. No account or device ID. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "0.4.1";
+    static final String VERSION = "0.4.2";
     final CoverCache covers=new CoverCache();
     boolean background;
     private Home home;
@@ -49,7 +49,7 @@ public final class BiliBerry extends UiApplication {
     }
 
     void search(){
-        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true));
+        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true,home.catalog()));
     }
     void results(String text){home.results(text);}
     void comments(String aid){
@@ -58,7 +58,7 @@ public final class BiliBerry extends UiApplication {
         pushScreen(replies);replies.start();
     }
     void enterVideo(){
-        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,false));
+        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,false,null));
     }
     void stream(NetScreen from,VideoInfo video){
         if(active!=null || getActiveScreen()!=from)return;

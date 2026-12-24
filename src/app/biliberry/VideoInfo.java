@@ -140,6 +140,38 @@ final class Reply {
             dst.write(buf,pos,amount);pos+=amount;n-=amount;
         }
     }
+    // Read only headers from the pinned web origin. Never follow a redirect,
+    // accept login credentials, or retain arbitrary server-provided fields.
+    String visitor()throws IOException{
+        String status=line();
+        if(!status.startsWith("HTTP/1.") || status.length()<12)throw new IOException("HTTP status");
+        String code=status.substring(9,12);
+        if(!"200".equals(code) && !"301".equals(code) && !"302".equals(code))
+            throw new IOException("HTTP visitor");
+        String header;
+        while((header=line()).length()>0){
+            int colon=header.indexOf(':');
+            if(colon<1 || !"set-cookie".equalsIgnoreCase(header.substring(0,colon)))continue;
+            String cookie=header.substring(colon+1).trim();
+            if(!cookie.startsWith("buvid3="))continue;
+            int end=cookie.indexOf(';');
+            if(end<9 || end>135)continue;
+            String value=cookie.substring(7,end);
+            boolean valid=true,domain=false;
+            for(int i=0;i<value.length();i++){
+                char ch=value.charAt(i);
+                if(!(ch>='0'&&ch<='9'||ch>='a'&&ch<='z'||ch>='A'&&ch<='Z'||ch=='_'||ch=='-'))valid=false;
+            }
+            while(end>=0){
+                int start=end+1;end=cookie.indexOf(';',start);
+                String attr=cookie.substring(start,end<0?cookie.length():end).trim().toLowerCase();
+                if(attr.startsWith("domain="))domain=attr.equals("domain=.bilibili.com")||attr.equals("domain=bilibili.com");
+                if(attr.startsWith("path=")&&!attr.equals("path=/") || attr.equals("max-age=0"))valid=false;
+            }
+            if(valid && domain)return value;
+        }
+        throw new IOException("HTTP visitor");
+    }
     byte[] body()throws IOException{
         String s=line();
         if(s.length()<12 || !s.startsWith("HTTP/1."))throw new IOException("HTTP status");

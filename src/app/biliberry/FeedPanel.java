@@ -9,7 +9,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     final boolean comments;
     private final String[] options={"输入 BV 号","示例视频","本地播放 A","本地播放 B","原生窗口","离线自检","运行日志","退出应用"};
     private final String[] shortcuts={"V","W","A","B","N","T","L",""};
-    private final String[] names={"热门","搜索","本机收藏"};
+    private final String[] names={"热门","搜索"};
     private final Font body=Font.getDefault().derive(Font.PLAIN,21);
     private final Font meta=Font.getDefault().derive(Font.PLAIN,17);
     private final Font badge=Font.getDefault().derive(Font.BOLD,15);
@@ -26,18 +26,12 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(shown || app.background)return;shown=true;
         if(pending!=null)request(pending.mode,pending.query,pending.page);
         else if(current==null && failed==null)request(comments?3:0,comments?aid:"",1);
-        else if(current!=null && current.mode==Catalog.SAVED)shelf(current.page,selected);
         else covers();
     }
     void suspend(){shown=false;cancel();}
     private void cancel(){if(job!=null){job.cancel();job=null;}}
     void message(String s){notice=s;invalidate();}
-    private void shelf(int p,int focus){
-        Catalog c=new Catalog(Catalog.SAVED,"",p);Shelf.page(c);
-        if(p>1 && c.count==0){shelf(p-1,9);return;}
-        current=c;selected=Math.max(0,Math.min(c.count-1,focus));
-        top=Math.max(0,selected-2);invalidate();covers();
-    }
+    Catalog catalog(){return current;}
     private void remember(){
         if(current!=null && current.mode==Catalog.HOT){
             hot=current;hotFocus=selected;hotTop=top;
@@ -46,7 +40,6 @@ final class FeedPanel extends BerryField implements FeedTarget {
     void request(int mode,String query,int number){
         if(number<1 || number>999)return;
         remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=false;
-        if(mode==Catalog.SAVED){shelf(number,0);return;}
         pending=new Catalog(mode,query,number);invalidate();
         if(!shown)return;
         job=new FeedTask(app,this,pending,null);
@@ -166,7 +159,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             else if(x>566)menu();else if(x>196)app.search();else tab(0);
         }else if(y<111){
             if(x>=498)next(x<568?-1:1);
-            else if(!comments)tab(x<94?0:x<185?1:2);
+            else if(!comments && x<185)tab(x<94?0:1);
         }else if(y>=441){if(failed!=null)retry();else next(x<320?-1:1);}
         else if(failed!=null)retry();
         else if(pending==null && current!=null){
@@ -231,7 +224,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     }
     private void bar(Graphics g){
         if(comments)text(g,"回车展开全文",22,75,275,small,MUTED);
-        else for(int i=0;i<3;i++){
+        else for(int i=0;i<names.length;i++){
             int x=22+i*87;boolean on=i==mode();
             text(g,names[i],x,73,129,on?key:small,on?ROSE:MUTED);
             if(on)pill(g,x+2,103,i==2?78:38,5,Pink.MAIN);
@@ -273,7 +266,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             g.setColor(WASH);g.fillRoundRect(10,y+3,w-20,104,18,18);
             pill(g,10,y+21,5,68,Pink.MAIN);
         }else rect(g,x,y+109,max,1,DIVIDER);
-        if(!comments)picture(g,item,1+n+(current.page-1)*10,y+19);
+        if(!comments)picture(g,item,1+n+(current.page-1)*current.items.length,y+19);
         if(comments){
             text(g,item.owner,x,y+9,w-239,small,ROSE);
             right(g,item.time+"   "+item.stat,w-25,y+10,meta,MUTED);
@@ -320,9 +313,9 @@ final class FeedPanel extends BerryField implements FeedTarget {
         bar(g);
         if(pending!=null || current==null || current.count==0 || failed!=null){
             String s=failed!=null?"暂时无法加载":pending!=null||current==null?"正在加载…":
-                comments?"暂无公开评论":mode()==2?"还没有收藏":"没有找到视频";
+                comments?"暂无公开评论":"没有找到视频";
             String t=failed!=null?notice:pending!=null||current==null?"正在通过 Wi-Fi 连接 B 站":
-                comments?"按 Back 返回视频详情":mode()==2?"在视频详情按 F 收藏到本机":"按 S 换个关键词试试";
+                comments?"按 Back 返回视频详情":"按 S 换个关键词试试";
             text(g,s,28,212,getWidth()-58,med,INK);text(g,t,28,256,getWidth()-58,small,MUTED);
         }else for(int i=0;i<3 && top+i<current.count;i++)row(g,top+i,111+110*i);
         hint(g,failed!=null?"R  重试      L  日志      Back  返回":notice.length()>0?notice:

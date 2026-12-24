@@ -26,7 +26,7 @@ public final class CatalogTest {
         c=parse(1,"{\"result\":["+row+"],\"numPages\":2}");
         ok(c.more && c.count==1 && c.items[0].title.equals("黑莓 <9900>"));
         ok(c.items[0].time.equals("2:01") && c.items[0].owner.equals("UP主"));
-        ok(new Catalog(1,"黑莓 &+#",2).path().endsWith("page=2&page_size=10&keyword=%E9%BB%91%E8%8E%93%20%26%2B%23"));
+        ok(new Catalog(1,"黑莓 &+#",2).path().endsWith("page=2&page_size=20&keyword=%E9%BB%91%E8%8E%93%20%26%2B%23"));
         invalid(new Catalog(1,"  ",1));invalid(new Catalog(0,"",1000));invalid(new Catalog(3,"1&b=2",2));
         String comment="{\"member\":{\"uname\":\"甲\"},\"content\":{\"message\":\"ok\\nnow\"},\"like\":30,\"rcount\":2,\"replies\":[{\"member\":{\"uname\":\"bad\"},\"content\":{\"message\":\"bad\"}}]}";
         c=parse(3,"{\"page\":{\"count\":200},\"replies\":["+comment+"]}");
@@ -49,43 +49,42 @@ public final class CatalogTest {
         try{new Reply(new ByteArrayInputStream("HTTP/1.1 200 OK\r\nContent-Length: 32769\r\n\r\n".getBytes("UTF-8")),32768).body();throw new AssertionError();}
         catch(IOException e){ok(e.getMessage().equals("HTTP size limit"));}
     }
-    static void bookmarks()throws Exception{
-        ByteArrayOutputStream legacy=new ByteArrayOutputStream();
-        DataOutputStream out=new DataOutputStream(legacy);
-        out.writeByte(1);out.writeUTF(VideoInfo.ID);out.writeUTF("旧版");out.writeUTF("UP");out.writeUTF("1:00");
-        RecordStore.data=legacy.toByteArray();
-        ok(Shelf.index(VideoInfo.ID)==0);
-        VideoInfo v=new VideoInfo();v.id=VideoInfo.ID;
-        v.picture=Item.picture("https://i0.hdslb.com/bfs/archive/old.jpg");
-        Shelf.rememberPicture(v);
-        java.lang.reflect.Field loaded=Shelf.class.getDeclaredField("loaded");
-        loaded.setAccessible(true);loaded.set(null,false);
-        Catalog legacyPage=new Catalog(2,"",1);Shelf.page(legacyPage);
-        ok(legacyPage.items[0].picture.equals(v.picture) && legacyPage.items[0].title.equals("旧版"));
-        Shelf.toggle(v);ok(Shelf.index(VideoInfo.ID)==-1);
-        v.title="中文标题";v.owner="作者";v.seconds="301";
-        for(int i=0;i<30;i++){
-            v.id="BV1abcde23"+(char)('A'+i/10)+(i%10);
-            Shelf.toggle(v);ok(Shelf.index(v.id)==0);
+    static void searches()throws Exception{
+        String[] hints=new String[10];
+        SearchBook.clear();
+        for(int i=0;i<15;i++)SearchBook.remember("Test"+i);
+        SearchBook.remember("  test10  ");SearchBook.remember(VideoInfo.ID);
+        ok(SearchBook.count()==10 && RecordStore.data.length<1600);
+        ok(SearchBook.suggest("TEST1",null,hints)==5 && hints[0].equals("test10"));
+        SearchBook.remember("黑莓");
+        java.lang.reflect.Field loaded=SearchBook.class.getDeclaredField("loaded");
+        java.lang.reflect.Field size=SearchBook.class.getDeclaredField("size");
+        loaded.setAccessible(true);size.setAccessible(true);size.setInt(null,0);loaded.set(null,false);
+        ok(SearchBook.suggest("",null,hints)==10 && hints[0].equals("黑莓"));
+        ok(SearchBook.clear() && SearchBook.count()==0 && RecordStore.data.length==1);
+        Catalog hot=new Catalog(0,"",1);Item row=new Item();row.title="手机摄影";row.owner="摄影师";
+        hot.items[hot.count++]=row;
+        ok(SearchBook.suggest("摄影",hot,hints)>=2 && hints[0].equals(row.owner));
+        String prefix="HTTP/1.1 302 Found\r\nSet-Cookie: unrelated=ignored\r\nSet-Cookie: buvid3=";
+        String good="abc-123; Domain=.bilibili.com; Path=/";
+        ok(new Reply(new ByteArrayInputStream((prefix+good+"\r\n\r\n").getBytes("UTF-8"))).visitor().equals("abc-123"));
+        for(String bad:new String[]{"a; domain=.bilibili.com","bad value; domain=.bilibili.com",
+                "abc; Domain=.bilibili.com.fake","abc; Domain=.bilibili.com; Max-Age=0","abc; domain=.bilibili.com; path=/else"}){
+            try{new Reply(new ByteArrayInputStream((prefix+bad+"\r\n\r\n").getBytes("UTF-8"))).visitor();throw new AssertionError();}
+            catch(IOException expected){n++;}
         }
-        Catalog page=new Catalog(2,"",2);Shelf.page(page);ok(page.more && page.count==10);
-        v.id=VideoInfo.ID;Shelf.toggle(v);ok(Shelf.index(v.id)<0);
-        java.lang.reflect.Field flag=Shelf.class.getDeclaredField("loaded");
-        flag.setAccessible(true);flag.set(null,false);
-        String bv=page.items[1].bv;
-        ok(Shelf.index(bv)==11);
-        Catalog after=new Catalog(2,"",2);Shelf.page(after);
-        ok(after.items[1].picture.equals(v.picture));
-        ok(RecordStore.data.length<32768);
-        v.id=bv;RecordStore.deny=true;Shelf.toggle(v);ok(Shelf.index(bv)==11);
-        RecordStore.deny=false;Shelf.toggle(v);ok(Shelf.index(bv)<0);
+        String page="";
+        for(int k=0;k<21;k++)page+=(k==0?"":",")+"{\"title\":\"ok\",\"bvid\":\"BV12345678"+(k+10)+"\"}";
+        ok(parse(1,"{\"result\":["+page+"],\"numPages\":3}").count==20);
+        byte[] jpeg={(byte)255,(byte)216,(byte)255,(byte)192,0,8,8,0,(byte)162,1,32,1};
+        ok(FeedWire.validJpeg(jpeg,true) && !FeedWire.thumbnail(jpeg));
     }
     public static void main(String[] args)throws Exception{
-        lists();bookmarks();
+        lists();searches();
         byte[] pin=Files.readAllBytes(Paths.get(args[0],"cover-checked.der"));
         ok(ApiTLS.trusted(ApiTLS.IMAGES,pin) && !ApiTLS.trusted(ApiTLS.HOST,pin));
         ok(ApiTLS.trusted(ApiTLS.IMAGE_ALT,pin) && !ApiTLS.trusted("i3.hdslb.com",pin));
         ok(!ApiTLS.trusted(ApiTLS.IMAGES,Files.readAllBytes(Paths.get(args[0],"api-checked.der"))));
-        System.out.println("PASS / "+n+" tests for catalog, comments, thumbnails, limits and local favorites");
+        System.out.println("PASS / "+n+" tests for catalog, comments, thumbnails, visitor headers, limits and local search");
     }
 }

@@ -252,12 +252,13 @@ def startup_test(folder, home, jar, root, call, name='LiveStartupTest'):
             public static Bitmap createBitmapFromBytes(byte[] b,int offset,int count,int scale){
                 try{
                     java.awt.image.BufferedImage image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(b,offset,count));
-                    if(image.getWidth()!=128 || image.getHeight()!=72 || scale!=1)throw new AssertionError();
-                    return new Bitmap();
+                    if(image.getWidth()!=288 || image.getHeight()!=162 || scale!=1)throw new AssertionError();
+                    Bitmap result=new Bitmap();result.w=image.getWidth();result.h=image.getHeight();return result;
                 }catch(java.io.IOException e){throw new IllegalArgumentException();}
             }
-            public int getWidth(){return 128;}
-            public int getHeight(){return 72;}
+            private int w=128,h=72;
+            public int getWidth(){return w;}
+            public int getHeight(){return h;}
         }'''
         classes['app.biliberry.BiliBerry']='''final class BiliBerry {
             void invokeAndWait(Runnable r){r.run();}

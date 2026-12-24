@@ -28,7 +28,7 @@ final class FeedTask {
     void start(){lane.submit(this);}
     private void image(final String path,byte[] bytes)throws IOException{
         final Bitmap image=Bitmap.createBitmapFromBytes(bytes,0,bytes.length,1);
-        if(image==null || image.getWidth()!=128 || image.getHeight()!=72)throw new IOException("thumbnail");
+        if(image==null || image.getWidth()!=(page==null?288:128) || image.getHeight()!=(page==null?162:72))throw new IOException("thumbnail");
         // Do not queue an unbounded number of decoded bitmaps on a busy UI.
         app.invokeAndWait(new Runnable(){
             public void run(){if(!cancelled)owner.cover(FeedTask.this,path,image);}
@@ -52,7 +52,7 @@ final class FeedTask {
                 if(paths[i]==null)continue;
                 requested++;
                 try{
-                    byte[] b=wire.cover(paths[i]);
+                    byte[] b=wire.cover(paths[i],page==null);
                     if(cancelled)return;
                     image(paths[i],b);loaded++;
                 }catch(IOException e){

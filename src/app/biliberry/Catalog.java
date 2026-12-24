@@ -4,17 +4,17 @@ import java.io.IOException;
 
 /** One bounded response. Only the visible fields survive JSON parsing. */
 final class Catalog {
-    static final int HOT=0,SEARCH=1,SAVED=2,COMMENTS=3,LIMIT=10;
+    static final int HOT=0,SEARCH=1,COMMENTS=3,LIMIT=10;
     final int mode,page;
     final String query;
-    final Item[] items=new Item[LIMIT];
+    final Item[] items;
     int count;
     boolean more;
     private String code="",pages="",total="";
     private int seen;
     private Item current;
     Catalog(int mode,String query,int page){
-        this.mode=mode;this.query=query;this.page=page;
+        this.mode=mode;this.query=query;this.page=page;items=new Item[mode==SEARCH?20:LIMIT];
     }
     static String encode(String text)throws IOException{
         byte[] bytes=text.getBytes("UTF-8");
@@ -32,7 +32,7 @@ final class Catalog {
         if(page<1 || page>999)throw new IOException("page");
         if(mode==HOT)return "/x/web-interface/popular?pn="+page+"&ps=10";
         if(mode==SEARCH && query.trim().length()>0 && query.length()<=48)
-            return "/x/web-interface/search/type?search_type=video&page="+page+"&page_size=10&keyword="+encode(query);
+            return "/x/web-interface/search/type?search_type=video&page="+page+"&page_size=20&keyword="+encode(query);
         if(mode==COMMENTS && VideoInfo.digits(query) && query.length()<=20)
             return "/x/v2/reply?type=1&sort=2&pn="+page+"&ps=10&oid="+query;
         throw new IOException("query");
@@ -40,8 +40,8 @@ final class Catalog {
     void parse(String json)throws IOException{
         new Fields(json,this).decode();
         VideoInfo.checkCode(code);
-        if(mode==SEARCH)more=VideoInfo.digits(pages)?number(pages)>page:seen>=LIMIT;
-        if(mode==COMMENTS)more=VideoInfo.digits(total)?number(total)>page*LIMIT:seen>=LIMIT;
+        if(mode==SEARCH)more=VideoInfo.digits(pages)?number(pages)>page:seen>=items.length;
+        if(mode==COMMENTS)more=VideoInfo.digits(total)?number(total)>page*LIMIT:seen>=items.length;
         more=more && count>0 && page<999;
     }
     private static long number(String s){
@@ -54,7 +54,7 @@ final class Catalog {
                 || (mode==COMMENTS && "replies".equals(key)))return 10;
             if(mode==COMMENTS && "page".equals(key))return 12;
         }
-        if(level==10 && seen<LIMIT){current=new Item();return 11;}
+        if(level==10 && seen<items.length){current=new Item();return 11;}
         if(level==11){
             if("owner".equals(key)||"member".equals(key))return 13;
             if("stat".equals(key))return 14;

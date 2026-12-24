@@ -14,6 +14,7 @@ import bbl21.me.security.SecureRandom;
 
 /** Anonymous TLS 1.2 for the API and approved, separately pinned media hosts. */
 final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTlsCurves.Progress {
+    static final String SITE="www.bilibili.com";
     static final String HOST="api.bilibili.com";
     // SHA-256 of the exact DER leaf validated on macOS with system trust and host verification.
     private static final String PIN="bd59d1fbd1cc232b7518eff4a604a8b1338687b3a6b7779d147eb462c9abfcd8";
@@ -27,7 +28,7 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
     private static final String COVER="e1adb1c66a8ff51936e0f5a084709d08a2c391ce4b16227c6a64a45bcda089ba";
     ApiTLS(){this(HOST);}
     ApiTLS(String host){
-        if(!HOST.equals(host) && !imageHost(host) && !MediaUrl.allowed(host))throw new IllegalArgumentException("host");
+        if(!HOST.equals(host) && !SITE.equals(host) && !imageHost(host) && !MediaUrl.allowed(host))throw new IllegalArgumentException("host");
         this.host=host;
     }
     String certificateIssue;
@@ -132,8 +133,8 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
         return null;
     }
     static boolean trusted(String host, byte[] leaf){
-        if(!HOST.equals(host) && !imageHost(host) && !MediaUrl.allowed(host))return false;
-        String pin=imageHost(host)?COVER:HOST.equals(host)?PIN:(MediaUrl.AKAM.equals(host)?BACKUP:VIDEO);
+        if(!HOST.equals(host) && !SITE.equals(host) && !imageHost(host) && !MediaUrl.allowed(host))return false;
+        String pin=imageHost(host)?COVER:(SITE.equals(host)||HOST.equals(host))?PIN:(MediaUrl.AKAM.equals(host)?BACKUP:VIDEO);
         SHA256Digest hash=new SHA256Digest();
         hash.update(leaf,0,leaf.length);
         byte[] digest=new byte[hash.getDigestSize()];

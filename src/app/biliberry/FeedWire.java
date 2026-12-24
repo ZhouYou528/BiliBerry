@@ -20,17 +20,35 @@ final class FeedWire {
         else next.start();
     }
     void cancel(){stopped=true;FeedSocket s=current;if(s!=null)s.cancel();}
+    private static String guest;
+    private static long issued;
+    private String visitor()throws IOException{
+        // All catalog requests run on the single list lane. Never save this to RMS.
+        long age=System.currentTimeMillis()-issued;
+        if(guest!=null && age>=0 && age<1200000L)return guest;
+        current.cancel();use(ApiTLS.SITE);
+        String value=current.visitor();
+        current.cancel();
+        if(stopped)throw new IOException("stopped");
+        guest=value;issued=System.currentTimeMillis();
+        use(ApiTLS.HOST);
+        return value;
+    }
     void read(Catalog page)throws IOException{
         if(image)throw new IOException("host");
-        page.parse(new String(current.get(page.path()),"UTF-8"));
+        String path=page.path();
+        String token=page.mode==Catalog.SEARCH?visitor():null;
+        page.parse(new String(current.get(path,token),"UTF-8"));
     }
     String host(){return current==null?"-":current.host;}
-    byte[] cover(String path)throws IOException{
+    byte[] cover(String path)throws IOException{return cover(path,false);}
+    byte[] cover(String path,boolean large)throws IOException{
         if(!image || !Item.validPicture(path))throw new IOException("image path");
+        if(large)path=path.substring(0,path.indexOf('@'))+"@288w_162h_1c.jpg";
         for(;;){
             try{
                 byte[] bytes=current.get(path);
-                if(!thumbnail(bytes))throw new IOException("thumbnail");
+                if(!validJpeg(bytes,large))throw new IOException("thumbnail");
                 return bytes;
             }catch(IOException e){
                 String why=reason(e);
@@ -42,15 +60,18 @@ final class FeedWire {
             }
         }
     }
-    static boolean thumbnail(byte[] data){
-        if(data.length<12 || data.length>32768 || data[0]!=-1 || (data[1]&255)!=216)return false;
+    static boolean thumbnail(byte[] data){return validJpeg(data,false);}
+    static boolean validJpeg(byte[] data,boolean large){
+        if(data.length<12 || data.length>(large?65536:32768) || data[0]!=-1 || (data[1]&255)!=216)return false;
         int i=2;
         while(i+4<data.length){
             if(data[i++]!=-1)return false;
             int marker=data[i++]&255;
             int length=(data[i]&255)*256+(data[i+1]&255);
             if(length<2 || i+length>data.length)return false;
-            if(marker==192 || marker==194)return length>=8 && data[i+3]==0 && data[i+4]==72 && data[i+5]==0 && (data[i+6]&255)==128;
+            if(marker==192 || marker==194)return length>=8 &&
+                ((data[i+3]&255)*256+(data[i+4]&255))==(large?162:72) &&
+                ((data[i+5]&255)*256+(data[i+6]&255))==(large?288:128);
             if(marker==218 || marker==217)return false;
             i+=length;
         }
@@ -126,15 +147,31 @@ final class FeedSocket implements Runnable {
     StreamConnection dial()throws IOException{
         return (StreamConnection)Connector.open("socket://"+host+":443;deviceside=true;interface=wifi",Connector.READ_WRITE,true);
     }
-    byte[] get(String path)throws IOException{
+    String visitor()throws IOException{
+        check();
+        if(!ApiTLS.SITE.equals(host))throw new IOException("host");
+        open();
+        try{
+            OutputStream out=client.getOutputStream();
+            String header="GET / HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+
+                "\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
+            out.write(header.getBytes("UTF-8"));out.flush();
+            return new Reply(client.getInputStream()).visitor();
+        }finally{drop();}
+    }
+    byte[] get(String path)throws IOException{return get(path,null);}
+    byte[] get(String path,String token)throws IOException{
         check();
         if(client==null)open();
+        if(token!=null && (!ApiTLS.HOST.equals(host)||!path.startsWith("/x/web-interface/search/type?")))
+            throw new IOException("host");
         String request="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+
+            (token==null?"":"\r\nAccept: application/json\r\nCookie: buvid3="+token)+
             "\r\nReferer: https://www.bilibili.com/\r\nAccept-Encoding: identity\r\nConnection: "+
             (image?"keep-alive":"close")+"\r\n\r\n";
         OutputStream out=client.getOutputStream();
         out.write(request.getBytes("UTF-8"));out.flush();
-        Reply response=new Reply(client.getInputStream(),image?32768:256*1024);
+        Reply response=new Reply(client.getInputStream(),image?(path.endsWith("@288w_162h_1c.jpg")?65536:32768):256*1024);
         byte[] data=response.body();
         if(!image || !response.reusable())drop();
         check();return data;
