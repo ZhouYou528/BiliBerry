@@ -31,7 +31,7 @@ final class MediaConnection extends MediaPipe implements Runnable {
         notifyAll();
     }
     void reading(boolean active)throws IOException{arm(active?15000:0);}
-    void progress(int filled,int target){view.loading(2,"正在缓冲   "+(filled/1024)+" / "+(target/1024)+" KiB");}
+    void progress(int filled,int target){view.buffering(filled,target);}
     public void run(){
         synchronized(this){
             while(!cancelled){

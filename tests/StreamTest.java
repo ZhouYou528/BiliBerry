@@ -108,9 +108,11 @@ public final class StreamTest {
         try{
             b.prime();b.prime();Thread.sleep(100);
             ok(p.transferred>=4096 && p.transferred<=7168);
+            ok(b.buffered()>0 && b.buffered()<10 && b.ahead()>=4);
             ok(b.getSeekType()==SourceStream.RANDOM_ACCESSIBLE);
             byte[] dest=new byte[5937];
             ok(b.seek(bytes.length)==bytes.length && b.read(dest,0,1)==-1);
+            ok(b.buffered()==0 && b.ahead()==0);
             ok(b.seek(0)==0);
             int off=0;
             while(off<bytes.length){
@@ -119,6 +121,7 @@ public final class StreamTest {
                 off+=n;
             }
             ok(b.read(dest,0,1)==-1 && b.tell()==bytes.length && p.opens==2);
+            ok(b.buffered()==1000 && b.ahead()==0);
             Random r=new Random(333);
             for(int i=0;i<400;i++){
                 int x=r.nextInt(bytes.length-2000);

@@ -6,9 +6,9 @@ import java.io.*;
 final class Danmaku {
     private final InputStream stream;
     private final byte[] text=new byte[256];
-    private final Item[] slots=new Item[36];
+    private final Item[] slots;
     private int pos,end=1024*1024;
-    private Danmaku(InputStream in){stream=in;}
+    private Danmaku(InputStream in,int count){stream=in;slots=new Item[count];}
     private int next()throws IOException{
         if(pos>=end)throw new IOException("segment boundary");
         int value=stream.read();
@@ -60,15 +60,15 @@ final class Danmaku {
         end=outer;
         int seconds=ms/1000;
         if(seconds<start || seconds>=start+360 || mode<1 || mode>5 || size==0)return;
-        int slot=(seconds-start)/10;
+        int slot=(seconds-start)*slots.length/360;
         if(slots[slot]!=null)return;
         String content=Item.plain(new String(text,0,size,"UTF-8"));
         if(content.length()==0)return;
-        Item item=new Item();item.second=seconds;item.owner=VideoInfo.clock(seconds);item.title=content;
+        Item item=new Item();item.second=seconds;if(slots.length==36)item.owner=VideoInfo.clock(seconds);item.title=content;
         slots[slot]=item;
     }
     static void read(InputStream in,Catalog page)throws IOException{
-        Danmaku decoder=new Danmaku(in);
+        Danmaku decoder=new Danmaku(in,page.items.length);
         int b;
         while((b=in.read())>=0){
             if(++decoder.pos>decoder.end)throw new IOException("segment size");
@@ -76,6 +76,6 @@ final class Danmaku {
             if(tag==10)decoder.element((page.page-1)*360);
             else decoder.skip(tag);
         }
-        for(int i=0;i<36;i++)if(decoder.slots[i]!=null)page.items[page.count++]=decoder.slots[i];
+        for(int i=0;i<decoder.slots.length;i++)if(decoder.slots[i]!=null)page.items[page.count++]=decoder.slots[i];
     }
 }

@@ -9,6 +9,7 @@ import net.rim.device.api.media.control.AdvancedVideoControl;
 import net.rim.device.api.system.Display;
 import net.rim.device.api.ui.Field;
 import net.rim.device.api.ui.Font;
+import net.rim.device.api.ui.Graphics;
 import net.rim.device.api.ui.Keypad;
 import net.rim.device.api.ui.component.LabelField;
 import net.rim.device.api.ui.component.Menu;
@@ -27,7 +28,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile RemoteSource remote;
     private volatile MediaConnection media;
     private volatile boolean displaying;
-    private static final String KEYS="空格 暂停/继续   J −10秒   L +10秒   Back 返回";
+    private PlayerBar bar;
+    private volatile boolean queued,buffering;
+    private int seekTo=-1;
+    private long nextUpdate,pausedAt=-1;
     private final int resume;
     private int seekBy,lastSecond;
     private final Object gate = new Object();
@@ -70,15 +74,36 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             public void run(){if(!cancelled && !displaying)loadingPanel.update(step,text);}
         });
     }
+    void buffering(final int filled,final int target){
+        if(cancelled || displaying)return;
+        app.invokeLater(new Runnable(){
+            public void run(){if(!cancelled && !displaying)loadingPanel.buffering(filled,target);}
+        });
+    }
     void begin() { new Thread(this).start(); }
     void cancel() {
         synchronized(gate) { cancelled=true; gate.notifyAll(); }
+        if(bar!=null)bar.close();
         MediaConnection connection=media;
         RemoteSource source=remote;
         if(connection!=null)connection.cancel();
         if(source!=null)source.disconnect();
     }
+    protected void paint(Graphics g){
+        super.paint(g);
+        if(bar!=null && !cancelled)bar.overlay(g);
+    }
+    public boolean onMenu(int instance){
+        if(bar!=null)return bar.key('m');
+        return super.onMenu(instance);
+    }
+    void scrub(int second){
+        synchronized(gate){
+            if(!cancelled && displaying){seekTo=second;seekBy=0;gate.notifyAll();}
+        }
+    }
     protected boolean keyChar(char c, int flags, int time) {
+        if(bar!=null && bar.key(c))return true;
         if(online!=null && (c=='j'||c=='J'||c=='l'||c=='L')){
             synchronized(gate){
                 if(!cancelled && displaying){
@@ -99,6 +124,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         return super.keyRepeat(code,time);
     }
     public boolean onClose() {
+        if(bar!=null && bar.back())return true;
         cancel();
         app.dismiss(this);
         return true;
@@ -112,7 +138,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                     displaying=true;
                     if(online!=null){
                         delete(loadingPanel);loadingPanel=null;
-                        status.setText("360p     "+KEYS);
+                        bar=new PlayerBar(app,Playback.this,online);
+                        setStatus(bar);
                     }
                     int displayMode = nativeWindow ? AdvancedVideoControl.USE_GUI_ADVANCED :
                                                      VideoControl.USE_GUI_PRIMITIVE;
@@ -131,6 +158,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     public void playerUpdate(Player player, String event, Object extra) {
         synchronized(gate) {
             if (PlayerListener.END_OF_MEDIA.equals(event)) ended=true;
+            else if(PlayerListener.BUFFERING_STARTED.equals(event))buffering=true;
+            else if(PlayerListener.BUFFERING_STOPPED.equals(event))buffering=false;
             else if (PlayerListener.ERROR.equals(event)) asyncError=String.valueOf(extra);
             else if (PlayerListener.DEVICE_UNAVAILABLE.equals(event)) asyncError="device unavailable";
             else if (PlayerListener.CLOSED.equals(event) && !ended) asyncError="player closed";
@@ -138,7 +167,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
     }
     // Media time is a proxy for playback starting. It cannot prove that the
-    // LCD has drawn a frame. Avoid polling the decoder after it starts.
+    // LCD has drawn a frame. Record startup timing only once.
     private void checkClock(Player p,long now){
         if(remote==null || waits.length()>0 || now<clockCheck)return;
         clockCheck=now+500;
@@ -161,7 +190,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private void seekStatus(final String value){
         app.invokeLater(new Runnable(){
             public void run(){
-                if(!cancelled && displaying)status.setText(value+"     "+KEYS);
+                if(!cancelled && bar!=null)bar.notifyUser(value);
             }
         });
     }
@@ -183,26 +212,48 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             seekStatus("未能跳转");return false;
         }
     }
+    // One pending repaint at most. Never call the decoder from a paint method.
+    private void update(Player p,long now,final boolean pause,boolean force){
+        if(remote==null || bar==null || cancelled || (!force && (queued || now<nextUpdate)))return;
+        nextUpdate=now+(bar.moving() && !pause?100L:500L);
+        if(!pause || pausedAt<0 || force){
+            long us=-1L;
+            try{us=p.getMediaTime();}catch(RuntimeException unsupported){}
+            pausedAt=us<0?lastSecond*1000L:us/1000L;
+            lastSecond=(int)(pausedAt/1000L);
+        }
+        final long ms=pausedAt;
+        final int buffer=remote.stream.buffered(),ahead=remote.stream.ahead();
+        queued=true;
+        app.invokeLater(new Runnable(){
+            public void run(){
+                try{if(!cancelled && displaying){bar.buffering(buffering);bar.tick(ms,buffer,ahead,pause);}}
+                finally{queued=false;}
+            }
+        });
+    }
     private void playLoop(Player p) throws Exception {
         boolean paused=false;
         long duration=online==null?0:Long.parseLong(online.seconds);
         long budget=online==null?25000L:duration==0?Long.MAX_VALUE:duration*1000L+120000L;
         long previous=System.currentTimeMillis();
         for (;;) {
-            boolean next;int jump;
+            boolean next;int jump,to;
             synchronized(gate) {
-                if (!cancelled && !ended && asyncError==null && wantPause==paused && seekBy==0) gate.wait(250);
+                if (!cancelled && !ended && asyncError==null && wantPause==paused && seekBy==0 && seekTo<0)
+                    gate.wait(bar!=null && bar.moving() && !paused?100:250);
                 if (cancelled) return;
                 if (asyncError!=null) throw new Exception(asyncError);
                 if (ended) return;
-                next=wantPause;jump=seekBy;seekBy=0;
+                next=wantPause;jump=seekBy;seekBy=0;to=seekTo;seekTo=-1;
             }
             long now=System.currentTimeMillis();
             if (!paused) budget-=Math.max(0L,now-previous);
             previous=now;
             if(remote!=null && remote.stream.error()!=null)throw new Exception(remote.stream.error());
             if(!paused && !next)checkClock(p,now);
-            if(online!=null && jump!=0 && seek(p,second(p)+jump)){
+            boolean changed=paused!=next || jump!=0 || to>=0;
+            if(online!=null && (jump!=0 || to>=0) && seek(p,(to>=0?to:second(p))+jump)){
                 budget=Math.max(0L,duration-lastSecond)*1000L+120000L;
             }
             if (budget<=0) throw new Exception("playback timeout");
@@ -214,6 +265,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 }
                 paused=next; stage="PLAY";
             }
+            update(p,now,paused,changed);
         }
     }
     private String friendly(String why){
@@ -308,6 +360,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                     +" (TLS "+media.firstTLS+") / create "+(created-buffered)+" / realize "+(realized-created)
                     +" / prefetch "+prefetch+" / start "+(startedAt-starting)+" / total "+startup;
                 checkClock(p,startedAt);
+                update(p,startedAt,false,true);
                 LogBook.note("MEDIA START "+startup+"ms / "+remote.stream.summary());
                 LogBook.save();
             }
@@ -342,11 +395,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             if (source!=null) source.disconnect();
             if(!state.equals("ERR"))LogBook.note("PLAYER "+route+" "+state+" / "+stage);
             if(timings.length()>0)LogBook.note("SPEED ms "+timings+(waits.length()==0?" clock ? / "+remote.stream.delays():waits));
-            remote=null;media=null;
+            displaying=false;remote=null;media=null;
             LogBook.save();
             final String done=state, message=online!=null && state.equals("STOP")?"已停止，按回车播放":route+" / "+detail;
             app.invokeLater(new Runnable() {
-                public void run() { app.finished(Playback.this,done,message); }
+                public void run() { if(bar!=null)bar.close();app.finished(Playback.this,done,message); }
             });
         }
     }

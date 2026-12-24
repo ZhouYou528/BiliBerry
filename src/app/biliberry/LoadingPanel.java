@@ -6,7 +6,12 @@ import net.rim.device.api.ui.Graphics;
 final class LoadingPanel extends BerryField {
     private final String title;
     private String message="正在准备视频";
-    private int step;
+    private int step,percent=-1;
+    void buffering(int filled,int target){
+        if(step>2 || target<=0)return;
+        percent=Math.min(100,(int)(100L*filled/target));
+        update(2,"正在缓冲   "+(filled/1024)+" / "+(target/1024)+" KiB   "+percent+"%");
+    }
     private final String[] stages={"播放信息","视频连接","预缓冲","播放器"};
     LoadingPanel(String name){title=name;}
     void update(int next,String text){
@@ -24,9 +29,11 @@ final class LoadingPanel extends BerryField {
         int slot=(w-72)/4;
         for(int i=0;i<4;i++){
             int x=42+slot*i;
-            rect(g,x,280,slot-12,7,i<=step?Pink.MAIN:Pink.LINE);
+            boolean filling=i==2 && step==2 && percent>=0;
+            rect(g,x,280,slot-12,7,i<=step && !filling?Pink.MAIN:Pink.LINE);
+            if(filling && percent>0)rect(g,x,280,(slot-12)*percent/100,7,Pink.MAIN);
             text(g,stages[i],x,302,slot-12,small,i==step?Pink.WINE:Pink.SECOND);
         }
-        text(g,"播放时按空格暂停或继续",22,387,w-44,small,Pink.SECOND);
+        text(g,"空格 暂停 / 继续     D 弹幕     M 弹幕设置",22,387,w-44,small,Pink.SECOND);
     }
 }

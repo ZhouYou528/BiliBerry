@@ -106,6 +106,10 @@ public final class SocialTest {
         }
         Danmaku.read(new ByteArrayInputStream(out.toByteArray()),c);
         ok(c.count==36 && c.items[0].owner.equals(VideoInfo.clock(369)) && c.items[35].owner.equals(VideoInfo.clock(719)));
+        Catalog stream=new Catalog(Catalog.DANMAKU,"55/720",2,120);
+        Danmaku.read(new ByteArrayInputStream(out.toByteArray()),stream);
+        ok(stream.count==120 && stream.items[0].second==362 && stream.items[119].second==719);
+        for(int i=1;i<stream.count;i++)ok(stream.items[i].second>stream.items[i-1].second);
         Catalog empty=new Catalog(Catalog.DANMAKU,"42/800",1);empty.path();
         Danmaku.read(new ByteArrayInputStream(new byte[]{10,5,24,7,58,1,'x'}),empty);
         ok(empty.count==0 && empty.more);

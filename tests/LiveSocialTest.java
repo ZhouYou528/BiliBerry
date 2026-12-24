@@ -36,6 +36,14 @@ public final class LiveSocialTest {
         String segment=v.cid+"/"+v.seconds;
         Catalog one=load(Catalog.DANMAKU,segment,1),two=load(Catalog.DANMAKU,segment,2);
         check(one.more && one.count>0 && one.count<=36 && two.count>0 && two.count<=36,"timeline");
+        FeedWire overlay=new FeedWire(false);overlay.start();
+        try{
+            Catalog live=new Catalog(Catalog.DANMAKU,segment,1,120);
+            overlay.read(live);
+            check(live.count>0 && live.count<=120,"overlay");
+            for(int i=1;i<live.count;i++)check(live.items[i].second>live.items[i-1].second,"sorted");
+            System.out.println("PASS / rolling overlay ordered entries "+live.count);
+        }finally{overlay.cancel();}
         System.out.println("PASS / pinned avatar, stats, related, nested replies and timed text");
     }
 }

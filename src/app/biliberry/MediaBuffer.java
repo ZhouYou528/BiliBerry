@@ -191,6 +191,14 @@ final class MediaBuffer implements SourceStream,Runnable {
     public ContentDescriptor getContentDescriptor(){return new ContentDescriptor(Fixture.MIME);}
     public Control[] getControls(){return new Control[0];}
     public Control getControl(String name){return null;}
+    // Only report the current contiguous range. Never count duplicate GETs or an EOF probe.
+    synchronized int buffered(){
+        if(closed || position<first || position>end)return 0;
+        return (int)(1000L*end/size);
+    }
+    synchronized int ahead(){
+        return closed || position<first || position>end?0:(end-position)/1024;
+    }
     synchronized String error(){return failure;}
     synchronized String delays(){
         return "read wait "+blocked+"ms GET "+requests+" near "+forward+" far "+jumps;

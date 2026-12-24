@@ -87,8 +87,8 @@ public final class PlaybackTest implements InvocationHandler {
         expect("removePlayerListener");expect("close");thread.join(3000);
         check(!thread.isAlive() && events.isEmpty());
         check((unsupported?"N/A":cancel?"STOP":"END").equals(app.result));
-        check(view.labels==1 && view.videos==(unsupported?0:1));
-        if(mode==2)check(MediaConnection.cancelled && app.uiTasks==4 && LogBook.read().contains("SPEED ms"));
+        check(view.labels==(mode==2?2:1) && view.videos==(unsupported?0:1));
+        if(mode==2)check(MediaConnection.cancelled && app.uiTasks>=5 && app.uiTasks<30 && LogBook.read().contains("SPEED ms"));
         else check(app.uiTasks==(unsupported?1:2));
     }
     private void seeks(boolean reject) throws Exception {
@@ -108,6 +108,10 @@ public final class PlaybackTest implements InvocationHandler {
         if(!reject){
             check(view.keyChar('J',0,0));expect("seek:25000000");
             check(view.keyChar('j',0,0));expect("seek:15000000");
+            PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
+            check(bar.touchEvent(new net.rim.device.api.ui.TouchEvent(320,20)));expect("seek:158000000");
+            check(bar.touchEvent(new net.rim.device.api.ui.TouchEvent(260,85)));expect("seek:168000000");
+            check(view.onMenu(0));check(view.onClose());
         }
         check(view.keyChar(' ',0,0));expect("start");
         if(reject){
@@ -119,6 +123,39 @@ public final class PlaybackTest implements InvocationHandler {
         check(!t.isAlive() && (reject?"END":"STOP").equals(app.result));
         check(javax.microedition.rms.RecordStore.watchData==null);
         check(MediaConnection.cancelled && events.isEmpty());
+    }
+    private static void controls()throws Exception{
+        check(PlayerBar.at(0,60)==0 && PlayerBar.at(640,60)==60 && PlayerBar.at(320,60)==30);
+        check(PlayerBar.progress(20000,80)==250 && PlayerBar.progress(20000,0)==0);
+        check(PlayerBar.progress(90000,30)==1000 && PlayerBar.clock(3611).equals("1:00:11"));
+        VideoInfo v=new VideoInfo();v.seconds="1033";v.cid="99";v.title="sample";
+        BiliBerry app=new BiliBerry();Playback view=new Playback(app,2,false,v);
+        PlayerBar bar=new PlayerBar(app,view,v);
+        net.rim.device.api.ui.Graphics g=new net.rim.device.api.ui.Graphics();
+        bar.tick(1000,500,60,false);bar.paint(g);
+        check(FeedTask.last==null && bar.key('D'));
+        FeedTask one=FeedTask.last;check(one.page.page==1 && one.page.items.length==120);
+        one.finish("第一条",1);bar.tick(1500,500,50,false);bar.overlay(g);
+        check(g.draws==2 && g.opacity==153 && g.alpha==255 && g.y<90);
+        int x=g.x;bar.tick(2500,550,49,false);bar.overlay(g);check(g.x<x);
+        x=g.x;bar.tick(2500,550,80,true);bar.overlay(g);check(g.x==x);
+        bar.key('m');bar.key('j');bar.key('N');bar.paint(g);
+        bar.overlay(g);check(g.opacity==204 && g.y==61 && g.alpha==255);
+        bar.key('j');bar.key('N');bar.key('j');bar.key('B');bar.key('j');bar.key('B');
+        check(bar.back());PlayerPrefs saved=new PlayerPrefs();
+        check(saved.mode()==1 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
+        bar.tick(361000,550,40,false);FeedTask two=FeedTask.last;check(two.page.page==2);
+        bar.tick(725000,630,30,false);FeedTask three=FeedTask.last;check(three.page.page==3 && two.cancelled);
+        two.finish("stale",725);check(!bar.moving());
+        three.finish("新的",725);check(bar.moving());
+        bar.key('d');check(!bar.moving() && new PlayerPrefs().mode()==2);
+        int old=g.draws;bar.overlay(g);check(old==g.draws);
+        bar.tick(9000,10,11,false);FeedTask reload=FeedTask.last;
+        bar.key('d');check(reload.cancelled && new PlayerPrefs().mode()==0);
+        bar.key('d');FeedTask last=FeedTask.last;bar.close();check(last.cancelled);
+        last.finish("late",9);check(!bar.moving());
+        javax.microedition.rms.RecordStore.playerData=null;
+        System.out.println("PASS / progress, touch seek, overlay alpha, paused text, preferences, segments and late callbacks");
     }
     public static void main(String[] args) throws Exception {
         for(int m=0;m<2;m++) {
@@ -132,6 +169,7 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
+        controls();
         System.out.println("PASS / 14 playback scenarios / 52 pauses / resume, seek, denied seek, completion and cancel");
     }
 }
