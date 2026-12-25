@@ -4,8 +4,28 @@ def bindings(classes,ui):
     classes['javax.microedition.rms.RecordStore']=RMS
     classes['javax.microedition.rms.RecordStoreException']='public class RecordStoreException extends Exception {}'
     classes['javax.microedition.rms.RecordStoreNotFoundException']='public class RecordStoreNotFoundException extends RecordStoreException {}'
+    classes['javax.microedition.io.Connection']='public interface Connection {void close();}'
+    classes['javax.microedition.io.file.FileConnection']='''public interface FileConnection extends javax.microedition.io.Connection {
+        boolean exists();long fileSize();java.io.InputStream openInputStream();
+    }'''
+    classes['javax.microedition.io.Connector']='''public class Connector {
+        public static final int READ=1;
+        public static byte[] card;
+        public static Connection open(String url,int mode){
+            if(mode!=READ || !url.endsWith("/BiliBerry.pair"))throw new AssertionError();
+            return new javax.microedition.io.file.FileConnection(){
+                public boolean exists(){return card!=null;}
+                public long fileSize(){return card.length;}
+                public java.io.InputStream openInputStream(){return new java.io.ByteArrayInputStream(card);}
+                public void close(){}
+            };
+        }
+    }'''
     classes[ui+'Field']='''public class Field {
-        public static final int USE_ALL_WIDTH=1;
+        public static final int USE_ALL_WIDTH=1,FOCUSABLE=2;
+        public Field(){} public Field(int flags){}
+        public int getWidth(){return 640;} public int getHeight(){return 480;}
+        protected void setExtent(int w,int h){} protected void invalidate(){}
         private static Field focus;
         public void setFocus(){
             if(focus!=null)focus.onUnfocus();
@@ -35,11 +55,23 @@ def bindings(classes,ui):
         public String getText(){return value;}
     }'''
     classes[ui+'decor.BackgroundFactory']='public class BackgroundFactory {public static Object createSolidBackground(int color){return null;}}'
-    classes['net.rim.device.api.system.Display']='public class Display { public static int getWidth(){return 640;}}'
+    classes['net.rim.device.api.system.Display']='public class Display { public static int getWidth(){return 640;} public static int getHeight(){return 480;}}'
     classes['net.rim.device.api.system.Bitmap']='''public class Bitmap {
         public static final int FILTER_BILINEAR=1;
         private final int[] pixels;
-        public Bitmap(int w,int h){pixels=new int[w*h];} public void scaleInto(Bitmap b,int f){}
+        private final int width,height;
+        public static int loads;
+        public static boolean missing;
+        public static Bitmap getBitmapResource(String name){
+            loads++;
+            if(missing)return null;
+            try(java.io.InputStream in=Bitmap.class.getResourceAsStream("/"+name)){
+                java.awt.image.BufferedImage img=javax.imageio.ImageIO.read(in);
+                return new Bitmap(img.getWidth(),img.getHeight());
+            }catch(java.io.IOException e){throw new AssertionError(e);}
+        }
+        public int getWidth(){return width;} public int getHeight(){return height;}
+        public Bitmap(int w,int h){width=w;height=h;pixels=new int[w*h];} public void scaleInto(Bitmap b,int f){}
     }'''
     content='javax.microedition.content.'
     classes[content+'ContentHandler']='''public interface ContentHandler {

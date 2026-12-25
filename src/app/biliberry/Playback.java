@@ -10,6 +10,7 @@ import net.rim.device.api.system.Display;
 import net.rim.device.api.ui.Field;
 import net.rim.device.api.ui.Font;
 import net.rim.device.api.ui.Keypad;
+import net.rim.device.api.ui.TouchEvent;
 import net.rim.device.api.ui.component.LabelField;
 import net.rim.device.api.ui.component.Menu;
 import net.rim.device.api.ui.decor.BackgroundFactory;
@@ -43,6 +44,9 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile boolean displaying;
     private PlayerBar bar;
     private VideoSurface surface;
+    private VideoControl videoControl;
+    private boolean full;
+    private int sourceWidth,sourceHeight;
     private volatile boolean menuOpen;
     private volatile boolean queued,buffering;
     private int seekTo=-1;
@@ -110,6 +114,38 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     boolean setOverlay(int height){
         return surface!=null && surface.overlay(height);
     }
+    int pictureWidth(){return surface==null?640:surface.pictureWidth();}
+    int pictureHeight(){return surface==null?360:surface.pictureHeight();}
+    // Only resize the existing native video field. Playback and buffering continue.
+    private void resizeVideo(boolean expanded) throws Exception {
+        int width=Math.min(Display.getWidth(),640);
+        int height=expanded?Display.getHeight():Math.min(Display.getHeight()-PlayerBar.NORMAL_HEIGHT,width*9/16);
+        if(width<2 || height<2)throw new IllegalStateException("display size");
+        surface.fit(videoControl,width,height,sourceWidth,sourceHeight);
+    }
+    void toggleFull(){
+        if(!displaying || cancelled || menuOpen || bar==null || surface==null || videoControl==null)return;
+        setOverlay(0);
+        boolean next=!full;
+        bar.setHidden(next);
+        try{
+            resizeVideo(next);
+            full=next;
+            LogBook.note("PLAYER VIEW "+(full?"full ":"normal ")+pictureWidth()+"x"+pictureHeight());
+        }catch(Exception e){
+            LogBook.failure("PLAYER resize",e);
+            // A rejected resize must never trap Back in the full-screen view.
+            full=false;
+            bar.setHidden(false);
+            try{resizeVideo(false);}catch(Exception failed){LogBook.failure("PLAYER restore size",failed);}
+            bar.notifyUser("播放器无法调整画面");
+        }
+        bar.apply();
+    }
+    protected boolean touchEvent(TouchEvent e){
+        if(full && e.getEvent()==TouchEvent.CLICK){toggleFull();return true;}
+        return super.touchEvent(e);
+    }
     void redrawOverlay(int y,int height){if(surface!=null)surface.redraw(y,height);}
     void menuVisible(boolean open){
         synchronized(gate){menuOpen=open;gate.notifyAll();}
@@ -148,6 +184,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         return super.keyRepeat(code,time);
     }
     public boolean onClose() {
+        if(full && displaying && !cancelled){toggleFull();return true;}
         cancel();
         app.dismiss(this);
         return true;
@@ -173,9 +210,17 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                     else{
                         surface=new VideoSurface(video,bar);
                         add(surface);
+                        videoControl=vc;
+                        try{sourceWidth=vc.getSourceWidth();sourceHeight=vc.getSourceHeight();}
+                        catch(RuntimeException ignored){}
                     }
-                    int w=Math.min(Display.getWidth(),640);
-                    try { vc.setDisplaySize(w,w*9/16); } catch (Exception e) { LogBook.failure(route+" SIZE",e); }
+                    try{
+                        if(surface!=null)resizeVideo(false);
+                        else{
+                            int w=Math.min(Display.getWidth(),640);
+                            vc.setDisplaySize(w,w*9/16);
+                        }
+                    }catch(Exception e){LogBook.failure(route+" SIZE",e);}
                     vc.setVisible(true);
                 } catch (Throwable e) { LogBook.failure(route+" DISPLAY",e); displayError=Codes.reason(e); }
             }
@@ -260,7 +305,9 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         queued=true;
         app.invokeLater(new Runnable(){
             public void run(){
-                try{if(!cancelled && displaying && !menuOpen){bar.buffering(buffering);bar.tick(ms,buffer,pause);}}
+                try{if(!cancelled && displaying && !menuOpen){
+                    bar.buffering(buffering);bar.tick(ms,buffer,pause);
+                }}
                 finally{queued=false;}
             }
         });
@@ -273,8 +320,9 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         for (;;) {
             boolean next;int jump,to;
             synchronized(gate) {
-                if (!cancelled && !ended && asyncError==null && (wantPause || menuOpen)==paused && seekBy==0 && seekTo<0)
+                if (!cancelled && !ended && asyncError==null && (wantPause || menuOpen)==paused && seekBy==0 && seekTo<0){
                     gate.wait(250);
+                }
                 if (cancelled) return;
                 if (asyncError!=null) throw new Exception(asyncError);
                 if (ended) return;
@@ -416,6 +464,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 if (source!=null) detail+=" / "+source.stream.summary();
             }
         } finally {
+            displaying=false;
             if(point!=null && startedAt>0 && p!=null && !ended){
                 int last=second(p);
                 if(last>0)point.sample(last*1000L,System.currentTimeMillis(),true);
@@ -434,11 +483,14 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             if (source!=null) source.disconnect();
             if(!state.equals("ERR"))LogBook.note("PLAYER "+route+" "+state+" / "+stage);
             if(timings.length()>0)LogBook.note("SPEED ms "+timings+(waits.length()==0?" clock ? / "+remote.stream.delays():waits));
-            displaying=false;remote=null;media=null;
+            remote=null;media=null;
             LogBook.save();
             final String done=state, message=online!=null && state.equals("STOP")?"已停止，按回车播放":route+" / "+detail;
             app.invokeLater(new Runnable() {
-                public void run() { if(bar!=null)bar.close();app.finished(Playback.this,done,message); }
+                public void run() {
+                    videoControl=null;
+                    if(bar!=null)bar.close();app.finished(Playback.this,done,message);
+                }
             });
         }
     }

@@ -12,13 +12,36 @@ final class BootTest {
     }
     static void ok(boolean b){if(!b)throw new AssertionError();}
     public static void main(String[] args)throws Exception{
+        // Exercise both header colours on a fresh application with no bitmap.
+        net.rim.device.api.system.Bitmap.missing=true;
         Account user=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
         ok(user.remember());
         BiliBerry app=boot();
         Home h=(Home)app.getActiveScreen();
         ok(app.restoring() && app.account==null && FeedTask.last==null);
+        Graphics fallback=new Graphics();
+        FeedPanel home=(FeedPanel)h.field;
+        home.paint(fallback);home.head(fallback,"Wi-Fi");
+        ok(fallback.labels==2 && fallback.homeMarks==0 && fallback.pinkMarks==0);
         app.process();
         ok(app.account.remembered && FeedTask.last.page.mode==Catalog.RECOMMEND);
+        app.login();
+        LoginScreen profile=(LoginScreen)app.getActiveScreen();
+        FeedTask stats=FeedTask.last;
+        stats.owner.finish(stats,stats.page,false,null);
+        profile.keyChar('U',0,0);
+        Home users=(Home)app.getActiveScreen();
+        FeedTask names=FeedTask.last;
+        ok(users.profileActive() && names.page.mode==Catalog.FOLLOWING);
+        names.page.parse("{\"code\":0,\"data\":{\"total\":1,\"list\":["+AccountTest.person+"]}}");
+        names.owner.finish(names,names.page,false,null);
+        KeyboardTest.press(users,"\r");
+        Home videos=(Home)app.getActiveScreen();
+        ok(videos.profileActive() && FeedTask.last.page.mode==Catalog.UPLOADS && FeedTask.last.page.query.equals("42"));
+        app.popScreen(videos);ok(app.getActiveScreen()==users && users.catalog().count==1);
+        app.popScreen(users);ok(app.getActiveScreen()==profile);
+        profile.onClose();ok(app.getActiveScreen()==h);
+        System.out.println("PASS / profile to following to uploads, list preserved on return");
         KeyboardTest.press(h,"md");ok(app.getActiveScreen() instanceof PlayerMenu);
         PlayerMenu menu=(PlayerMenu)app.getActiveScreen();
         menu.keyChar('N',0,0);menu.onClose();

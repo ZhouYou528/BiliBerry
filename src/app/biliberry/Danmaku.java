@@ -19,12 +19,13 @@ final class Danmaku {
         if(value<0)throw new IOException("segment truncated");
         pos++;return value;
     }
-    private int number(int first)throws IOException{
+    private int number(int first)throws IOException{return varint(first,7);}
+    private int varint(int first,int highLimit)throws IOException{
         int b=first,n=b&127;
         for(int shift=7;(b&128)!=0;shift+=7){
             if(shift>28)throw new IOException("segment overflow");
             b=next();
-            if(shift==28 && b>7)throw new IOException("segment overflow");
+            if(shift==28 && b>highLimit)throw new IOException("segment overflow");
             n|=(b&127)<<shift;
         }
         return n;
@@ -47,11 +48,16 @@ final class Danmaku {
     }
     private void element(int start)throws IOException{
         int n=length(),outer=end;end=pos+n;
-        int ms=0,mode=1,size=0;
+        int ms=0,mode=1,size=0,color=0xFFFFFF;
         while(pos<end){
             int tag=number(next());
             if(tag==16)ms=number(next());
             else if(tag==24)mode=number(next());
+            else if(tag==40){
+                // Protobuf field 5 is uint32. Invalid RGB must not discard the segment.
+                int rgb=varint(next(),15);
+                color=(rgb&0xFF000000)==0?rgb:0xFFFFFF;
+            }
             else if(tag==58){
                 int count=length();
                 size=count<=text.length?count:0;
@@ -69,6 +75,7 @@ final class Danmaku {
         String content=Item.plain(new String(text,0,size,"UTF-8"));
         if(content.length()==0)return;
         Item item=new Item();item.second=seconds;if(slots.length==36)item.owner=VideoInfo.clock(seconds);item.title=content;
+        item.color=color;
         if(live==null)slots[slot]=item;
         else live.publish(slot,item);
     }

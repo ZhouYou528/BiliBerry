@@ -74,10 +74,12 @@ public final class AccountFlowTest {
         home.keyChar('d',0,0);
         ok(app.job.page.mode==Catalog.DYNAMIC && app.job.page.query.equals(""));
         app.job.complete("{\"items\":["+AccountTest.dynamic+"],\"offset\":\"867\",\"has_more\":true}");
+        app.opened="";home.keyChar('\r',0,0);ok(app.opened.equals("")); // still filling the first screen
         home.keyChar(' ',0,0);
         ok(app.job.page.page==2 && app.job.page.query.equals("867"));
         app.job.complete("{\"items\":[],\"has_more\":false}");
         home.keyChar('p',0,0);ok(home.catalog().count==1 && !home.catalog().more);
+        home.keyChar('\r',0,0);ok(VideoInfo.ID.equals(app.opened));app.opened="";
         home.keyChar('h',0,0);ok(app.job.page.mode==Catalog.HOT);
         app.job.complete("{\"list\":[]}");
         home.keyChar('f',0,0);
@@ -101,7 +103,7 @@ public final class AccountFlowTest {
     }
 }
 final class BiliBerry {
-    static final String VERSION="test";
+    static final String VERSION="0.9.9";
     Account account;
     net.rim.device.api.system.Bitmap avatar;
     long avatarRetry;
@@ -130,13 +132,21 @@ final class BiliBerry {
     void login(){home.onObscured();screen=new LoginScreen(this);screen.start();}
     void invokeLater(Runnable task){task.run();}
     UpdateScreen update;
-    int updateCalls;
+    volatile int updateCalls;
     boolean quit;
-    MainScreen getActiveScreen(){return entry!=null?entry:form!=null?form:update!=null?update:screen==null?home:screen;}
+    NetScreen detail;
+    MainScreen getActiveScreen(){return entry!=null?entry:form!=null?form:update!=null?update:screen!=null?screen:detail!=null?detail:home;}
     void popScreen(UpdateScreen s){update=null;}
     void leaveForUpdate(UpdateScreen s){quit=true;}
+    void resetChannel(){}
     void closeUpdate(){}
-    void startUpdate(Ota o){updateCalls++;}
+    Ota currentOffer,requestedDownload;
+    boolean requestedBeta;
+    void updateOffer(Ota o){currentOffer=o;}
+    void startUpdate(Ota o,boolean beta){requestedDownload=o;requestedBeta=beta;updateCalls++;}
+    Ota otaInfo;OtaFiles downloaded;String failure;
+    void otaProgress(OtaJob job,int index,int reused){}
+    void otaDone(OtaJob job,Ota info,OtaFiles files,String error){otaInfo=info;downloaded=files;failure=error;}
     void network(boolean offline,String id){opened=id;}
     VideoEntry entry;
     void results(String q){opened=q;home.results(q);}
@@ -155,8 +165,7 @@ final class BiliBerry {
     void switchAccount(Account next){if(next==null)SavedLogin.clear();exitAccount();account=next;home.resetFeed();}
     void exitAccount(){if(account!=null)account.clear();account=null;covers.clear();}
     boolean playerActive(){return false;}
-    void inspectInstaller(){update=new UpdateScreen(this);update.inspect();}
-    void updates(){update=new UpdateScreen(this);}void search(){opened="search";}void logs(){opened="logs";}void play(int n,boolean b){}void enterVideo(){}
+    void updates(){update=new UpdateScreen(this);}void search(){opened="search";}void logs(){opened="logs";}void enterVideo(){}
     void network(boolean local){opened=local?"self":"net";}void network(boolean local,String bv,String picture,String cid,int at){opened=bv;seek=at;}
 }
 final class FeedTask {
@@ -182,6 +191,19 @@ final class FeedSocket {
     static volatile int submits;
     void beginChange(Account owner,Change change)throws IOException{change.request(owner);submits++;}
     FeedSocket(String h,boolean image){host=h;}
+    static java.nio.file.Path betaRoot,stableRoot;
+    static boolean damage,noBeta;
+    byte[] publicNotes(Ota plan)throws IOException{
+        if(!ApiTLS.UPDATES.equals(host)||plan.beta)throw new AssertionError();
+        return java.nio.file.Files.readAllBytes(stableRoot.resolve(plan.notePath()));
+    }
+    byte[] updateFile(Ota plan,int index,boolean test)throws IOException{
+        if(!ApiTLS.UPDATES.equals(host))throw new AssertionError();
+        if(test && noBeta)throw new IOException("HTTP 404");
+        byte[] bytes=java.nio.file.Files.readAllBytes((test?betaRoot:stableRoot).resolve(Ota.route(plan,index,test)));
+        if(damage && index==0)bytes[bytes.length-1]^=1;
+        return bytes;
+    }
     void start(){}void cancel(){}
     AuthData login(String path,String session)throws Exception{
         if(path.equals(AuthData.NAV)){

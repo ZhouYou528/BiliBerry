@@ -249,9 +249,25 @@ final class FeedSocket implements Runnable {
     }
     // Updates have their own pinned origin. No account, visitor cookie or Referer.
     byte[] updateFile(Ota update,int index)throws IOException{
-        if(!ApiTLS.UPDATES.equals(host) || image)throw new IOException("route");
-        String path=Ota.ROOT+(update==null?"latest.txt":update.path(index));
-        int limit=update==null?4096:update.size[index];
+        return updateFile(update,index,false);
+    }
+    byte[] updateFile(Ota update,int index,boolean test)throws IOException{
+        if(!ApiTLS.UPDATES.equals(host) || image || (update!=null && update.beta!=test))throw new IOException("route");
+        String path=Ota.ROOT+Ota.route(update,index,test);
+        int limit=(update==null?4096:update.size[index])+(test?BetaAccess.OVERHEAD:0);
+        return updateRequest(path,limit);
+    }
+    byte[] publicNotes(Ota update)throws IOException{
+        if(!ApiTLS.UPDATES.equals(host) || image || update.beta)throw new IOException("route");
+        // This is the last request on a version check. Do not let optional text
+        // hold up the update or a second card for the whole socket timeout.
+        synchronized(this){
+            deadline=Math.min(deadline,System.currentTimeMillis()+3000L);
+            notifyAll();
+        }
+        return updateRequest(Ota.ROOT+update.notePath(),192);
+    }
+    private byte[] updateRequest(String path,int limit)throws IOException{
         check();
         if(client==null)open();
         String request="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+

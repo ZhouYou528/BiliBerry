@@ -49,6 +49,24 @@ final class Account {
         credential();
         if(page.page<1 || page.page>999)throw new IOException("page");
         switch(page.mode){
+        case Catalog.RELATION:
+            if(page.page!=1 || !AuthData.id(page.query))throw new IOException("video");
+            return "/x/web-interface/archive/relation?aid="+page.query;
+        case Catalog.FOLLOWING:
+        case Catalog.FANS:
+            if(page.query.length()!=0)throw new IOException("relation");
+            return "/x/relation/"+(page.mode==Catalog.FANS?"fans":"followings")+
+                "?vmid="+mid+"&pn="+page.page+"&ps=10";
+        case Catalog.UPLOADS:
+            String author=page.query.length()==0?mid:page.query;
+            if(!AuthData.id(author) || mix.length()==0)throw new IOException("author");
+            return signed("/x/space/wbi/arc/search","mid="+author+"&order=pubdate&pn="+page.page+
+                "&ps=10&wts="+System.currentTimeMillis()/1000L,mix);
+        case Catalog.POSTS:
+            if(page.page>100 || (page.page==1?page.query.length()!=0:!AuthData.id(page.query)))
+                throw new IOException("offset");
+            return "/x/polymer/web-dynamic/v1/feed/space?host_mid="+mid+"&timezone_offset=-480"+
+                (page.page==1?"":"&offset="+page.query);
         case Catalog.HISTORY:return CloudHistory.path(page);
         case Catalog.STATS:return "/x/web-interface/nav/stat";
         case Catalog.LATER:
@@ -69,13 +87,16 @@ final class Account {
         default:throw new IOException("route");
         }
     }
-    // Bilibili's WBI query fields are all decimal and already in lexicographic order.
+    // Callers supply fixed fields in WBI lexicographic order.
     static String recommendation(int index,long seconds,String mix)throws IOException{
         String q="fresh_idx="+index+"&fresh_type=4&ps=10&wts="+seconds;
+        return signed("/x/web-interface/wbi/index/top/feed/rcmd",q,mix);
+    }
+    private static String signed(String path,String q,String mix)throws IOException{
         byte[] bytes=(q+mix).getBytes("UTF-8");
         MD5Digest md=new MD5Digest();md.update(bytes,0,bytes.length);
         byte[] digest=new byte[md.getDigestSize()];md.doFinal(digest,0);
-        return "/x/web-interface/wbi/index/top/feed/rcmd?"+q+"&w_rid="+new String(Hex.encode(digest),"UTF-8");
+        return path+"?"+q+"&w_rid="+new String(Hex.encode(digest),"UTF-8");
     }
 }
 

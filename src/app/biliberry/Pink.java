@@ -4,6 +4,7 @@ import net.rim.device.api.ui.*;
 import net.rim.device.api.ui.component.Menu;
 import net.rim.device.api.ui.decor.BackgroundFactory;
 import net.rim.device.api.system.Display;
+import net.rim.device.api.system.Bitmap;
 
 final class Pink {
     static final int MAIN=0xFB7299, ACCENT=0xFF6699, INK=0x3F1D30, WINE=0x9B1E50,
@@ -14,6 +15,17 @@ final class Pink {
     }
 }
 abstract class BerryField extends Field {
+    private static final int TV_LEFT=20, TV_WIDTH=43, BRAND_GAP=15, BRAND_TOP=19;
+    private static final int MARK_WIDTH=131, MARK_HEIGHT=33;
+    private static final Bitmap WORDMARK=loadWordmark();
+    // The two tightly cropped rows share one bitmap for the lifetime of the app.
+    private static Bitmap loadWordmark(){
+        try{
+            Bitmap mark=Bitmap.getBitmapResource("wordmark.png");
+            if(mark!=null && mark.getWidth()==MARK_WIDTH && mark.getHeight()==2*MARK_HEIGHT)return mark;
+        }catch(RuntimeException ignored){}catch(OutOfMemoryError low){}
+        return null;
+    }
     final Font big=Font.getDefault().derive(Font.BOLD,32);
     final Font med=Font.getDefault().derive(Font.BOLD,24);
     final Font small=Font.getDefault().derive(Font.PLAIN,19);
@@ -34,16 +46,24 @@ abstract class BerryField extends Field {
         g.setColor(fill);g.fillRoundRect(x,y,w,h,18,18);
         g.setColor(border);g.drawRoundRect(x,y,w-1,h-1,18,18);
     }
+    final void drawBrand(Graphics g,boolean onPink){
+        int x=TV_LEFT, foreground=onPink?Pink.WHITE:Pink.MAIN;
+        g.setColor(foreground);
+        g.fillRoundRect(x,19,TV_WIDTH,31,12,12);
+        for(int j=0;j<4;j++){
+            g.drawLine(x+7+j,12,x+14+j,20);
+            g.drawLine(x+32+j,12,x+25+j,20);
+        }
+        g.setColor(onPink?Pink.MAIN:Pink.WHITE);
+        g.fillRoundRect(x+5,24,TV_WIDTH-10,21,7,7);
+        for(int i=0;i<10;i++)rect(g,x+18+i,29+i/2,1,11-2*(i/2),foreground);
+        int left=x+TV_WIDTH+BRAND_GAP;
+        if(WORDMARK!=null)g.drawBitmap(left,BRAND_TOP,MARK_WIDTH,MARK_HEIGHT,WORDMARK,0,onPink?MARK_HEIGHT:0);
+        else text(g,"BiliBerry",left,BRAND_TOP,MARK_WIDTH,med,onPink?Pink.INK:0xEA4078);
+    }
     void head(Graphics g,String caption){
         int w=getWidth();rect(g,0,0,w,getHeight(),Pink.BASE);rect(g,0,0,w,66,Pink.MAIN);
-        g.setColor(Pink.WHITE);
-        for(int j=0;j<4;j++){
-            g.drawLine(32+j,13,40+j,22);g.drawLine(58+j,13,50+j,22);
-        }
-        g.fillRoundRect(22,21,49,32,11,11);
-        g.setColor(Pink.MAIN);g.fillRoundRect(27,26,39,22,7,7);
-        for(int i=0;i<9;i++)rect(g,43+i,31+i/2,1,12-i,Pink.WHITE);
-        text(g,"BiliBerry",85,17,235,big,Pink.INK);
+        drawBrand(g,true);
         right(g,caption,w-23,21,key,Pink.INK);
     }
     private Font compact;

@@ -18,6 +18,7 @@ final class Home extends MainScreen {
     void pauseFeed(){panel.suspend();}
     void historySaved(){panel.historySaved();}
     Catalog catalog(){return panel.catalog();}
+    boolean profileActive(){return panel.profileActive();}
     void offer(String version){panel.offer(version);}
     void resetFeed(){panel.resetFeed();}
     void loginStorageWarning(){panel.accountNotice("登录存储不可用，请检查权限");}

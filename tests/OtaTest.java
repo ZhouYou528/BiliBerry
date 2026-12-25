@@ -32,6 +32,12 @@ public final class OtaTest {
         String prefix=manifest;
         manifest+=line(jad);
         Ota info=new Ota(manifest.getBytes("UTF-8"));
+        ok(info.notePath().equals("v"+ver+"/changes.txt"));
+        for(String note:new String[]{"","较 1.0.0 ","较 "+ver+" 自己","较 999.999.999 未来版本","较 1.0.0 多\n行",
+                "较 1.0.0 "+new String(new char[49]).replace('\0','A')}){
+            try{info.attachNotes((ver+"\n"+note+"\n").getBytes("UTF-8"));throw new AssertionError();}
+            catch(IOException expected){ok(info.notes.length()==0);}
+        }
         ok(info.version.equals(ver) && !info.newer(ver) && info.newer("0.9.9") && !info.newer("999.999.999"));
         ok(Ota.versionCode("1.0.0")>Ota.versionCode("0.99.999"));
         ok(Ota.versionCode("0.10.0")>Ota.versionCode("0.9.99"));

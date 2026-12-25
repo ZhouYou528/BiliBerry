@@ -1,12 +1,7 @@
 package app.biliberry;
 
 import java.io.*;
-import javax.microedition.rms.RecordStore;
 import javax.microedition.rms.RecordStoreNotFoundException;
-import bbl21.bc.crypto.engines.AESEngine;
-import bbl21.bc.crypto.modes.GCMBlockCipher;
-import bbl21.bc.crypto.params.AEADParameters;
-import bbl21.bc.crypto.params.KeyParameter;
 
 /** One private record per store. Both are local to the device, not a hardware vault. */
 final class SavedLogin {
@@ -19,54 +14,9 @@ final class SavedLogin {
         if(in.read()!=-1 || !Account.valid(created,System.currentTimeMillis()) || !AuthData.id(mid) ||
             !AuthData.cookie(session) || csrf.length()!=0 && !AuthData.validToken(csrf))throw new IOException();
     }
-    private static void wipe(byte[] b){
-        if(b!=null)for(int i=0;i<b.length;i++)b[i]=0;
-    }
-    private static void close(RecordStore store){
-        if(store!=null)try{store.closeRecordStore();}catch(Exception ignored){}
-    }
-    private static void write(String name,byte[] b)throws Exception{
-        RecordStore store=RecordStore.openRecordStore(name,true,RecordStore.AUTHMODE_PRIVATE,false);
-        try{
-            if(store.getNumRecords()==0)store.addRecord(b,0,b.length);
-            else store.setRecord(1,b,0,b.length);
-        }finally{close(store);}
-    }
-    private static byte[] read(String name)throws Exception{
-        RecordStore store=RecordStore.openRecordStore(name,false);
-        try{
-            if(store.getNumRecords()==0)return null;
-            if(store.getNumRecords()!=1 || store.getRecordSize(1)>1300)throw new IOException();
-            return store.getRecord(1);
-        }finally{close(store);}
-    }
-    private static boolean remove(String name){
-        try{RecordStore.deleteRecordStore(name);return true;}
-        catch(RecordStoreNotFoundException absent){return true;}
-        catch(Exception denied){
-            try{write(name,new byte[]{0});return true;}catch(Exception failed){return false;}
-        }
-    }
     static boolean clear(){
-        boolean key=remove(KEY),data=remove(DATA);
+        boolean key=PrivateStore.remove(KEY),data=PrivateStore.remove(DATA);
         return key || data;
-    }
-    private static byte[] crypt(boolean seal,byte[] key,byte[] input)throws Exception{
-        byte[] nonce=new byte[12];
-        if(seal)FeedSocket.randomBytes(nonce);
-        else System.arraycopy(input,0,nonce,0,12);
-        GCMBlockCipher cipher=new GCMBlockCipher(new AESEngine());
-        cipher.init(seal,new AEADParameters(new KeyParameter(key),128,nonce));
-        int from=seal?0:12,to=seal?12:0;
-        byte[] output=new byte[to+cipher.getOutputSize(input.length-from)];
-        if(seal)System.arraycopy(nonce,0,output,0,12);
-        boolean ok=false;
-        try{
-            int n=cipher.processBytes(input,from,input.length-from,output,to);
-            ok=to+n+cipher.doFinal(output,to+n)==output.length;
-            if(!ok)throw new IOException();
-            return output;
-        }finally{if(!ok)wipe(output);}
     }
     static boolean save(long created,String mid,String session,String csrf){
         byte[] key=new byte[32],plain=null;
@@ -76,28 +26,28 @@ final class SavedLogin {
             out.writeByte(1);out.writeLong(created);out.writeUTF(mid);out.writeUTF(session);out.writeUTF(csrf);
             plain=bytes.toByteArray();
             FeedSocket.randomBytes(key);
-            byte[] payload=crypt(true,key,plain);
-            write(KEY,key);write(DATA,payload);
+            byte[] payload=PrivateStore.crypt(true,key,plain,null);
+            PrivateStore.write(KEY,key);PrivateStore.write(DATA,payload);
             return true;
         }catch(Exception unavailable){clear();return false;}
-        finally{wipe(key);wipe(plain);}
+        finally{PrivateStore.wipe(key);PrivateStore.wipe(plain);}
     }
     static SavedLogin load(){
         byte[] key=null,plain=null;
         try{
             byte[] payload;
             try{
-                payload=read(DATA);
+                payload=PrivateStore.read(DATA);
                 if(payload==null)return null;
-                key=read(KEY);
+                key=PrivateStore.read(KEY);
             }catch(RecordStoreNotFoundException absent){return null;}
             catch(javax.microedition.rms.RecordStoreException unavailable){return null;}
             if(key==null || key.length!=32 || payload.length<38)throw new IOException();
-            plain=crypt(false,key,payload);
+            plain=PrivateStore.crypt(false,key,payload,null);
             return new SavedLogin(new DataInputStream(new ByteArrayInputStream(plain)));
         }catch(SecurityException denied){return null;}
         catch(Exception invalid){clear();return null;}
-        finally{wipe(key);wipe(plain);}
+        finally{PrivateStore.wipe(key);PrivateStore.wipe(plain);}
     }
     Account verify(FeedSocket wire)throws IOException{
         if(!Account.valid(created,System.currentTimeMillis()))throw new IOException("API -101");

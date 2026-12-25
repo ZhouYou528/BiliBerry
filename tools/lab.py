@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(dir=OUT) as tmp:
                 if f.name=='build.py':
                     s=s.replace("NAME='BiliBerry'","NAME='"+name+"'").replace('MIDlet-1: BiliBerry,icon.png,','MIDlet-1: '+name+',icon.png,')
                 if f.name=='LogBook.java':s=s.replace('"BiliBerryLog"','"BBLabLog'+variant+'"')
-                if f.name=='Pink.java':s=s.replace('"BiliBerry",85','"Bili Lab",85')
+                if f.name=='Pink.java':s=s.replace('right(g,caption,','right(g,"Lab   /   "+caption,')
                 if f.name=='LogScreen.java':s=s.replace('String name="BiliBerry-latest.txt"','String name="'+name+'-latest.txt"')
                 dest.write_text(s)
             else:dest.write_bytes(f.read_bytes())

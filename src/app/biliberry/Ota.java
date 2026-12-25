@@ -9,6 +9,12 @@ import bbl21.bc.util.encoders.Hex;
 final class Ota {
     static final String ROOT="/ZhouYou528/BiliBerry/ota/";
     final String version;
+    String notes;
+    final boolean beta;
+    static String route(Ota plan,int index,boolean test){
+        if(plan==null)return test?"beta.bin":"latest.txt";
+        return test?"beta/"+plan.path(index)+".enc":plan.path(index);
+    }
     final int[] size;
     private final String[] digest;
     int bytes;
@@ -26,9 +32,35 @@ final class Ota {
             number(version.substring(b+1),999);
     }
     boolean newer(String current)throws IOException{return versionCode(version)>versionCode(current);}
-    Ota(byte[] raw)throws IOException{
+    // Public notes are optional. Existing clients still read the exact same latest.txt.
+    String notePath(){return "v"+version+"/changes.txt";}
+    void attachNotes(byte[] raw)throws IOException{
+        if(beta || raw.length>192)throw new IOException("notes");
+        String text=new String(raw,"UTF-8");
+        String prefix=version+"\n较 ";
+        if(!text.startsWith(prefix) || !text.endsWith("\n"))throw new IOException("notes");
+        int end=text.indexOf(' ',prefix.length());
+        if(end<0 || !newer(text.substring(prefix.length(),end)))throw new IOException("base");
+        String line=text.substring(version.length()+1,text.length()-1);
+        if(line.length()>48 || text.substring(end+1).trim().length()==0)throw new IOException("notes");
+        for(int i=0;i<line.length();i++){
+            char c=line.charAt(i);
+            if(c<32 || c==127 || c==0xfffd || c==0x2028 || c==0x2029)throw new IOException("notes");
+        }
+        notes=line;
+    }
+    Ota(byte[] raw)throws IOException{this(raw,false);}
+    Ota(byte[] raw,boolean test)throws IOException{
         if(raw.length>4096)throw new IOException("manifest");
+        beta=test;
         String s=new String(raw,"UTF-8");
+        if(beta){
+            int cut=s.indexOf('\n');
+            if(cut<1 || cut>48)throw new IOException("notes");
+            for(int i=0;i<cut;i++)if(s.charAt(i)<32 || s.charAt(i)==127)throw new IOException("notes");
+            notes=s.substring(0,cut);
+            s=s.substring(cut+1);
+        }else notes="";
         if(!s.startsWith("BiliBerry/1\n") || !s.endsWith("\n"))throw new IOException("manifest");
         int from=12,end=s.indexOf('\n',from);
         if(end<0)throw new IOException("manifest");

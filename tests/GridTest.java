@@ -22,6 +22,17 @@ final class GridTest {
         }
         return rows.append("],\"no_more\":false}").toString();
     }
+    private static void wordmark(){
+        BiliBerry app=new BiliBerry();
+        FeedPanel home=(FeedPanel)app.home.field;
+        Graphics g=new Graphics();
+        home.paint(g);home.paint(g);
+        ((FeedPanel)new Home(app,"42").field).paint(g);
+        ok(g.homeMarks==2 && g.pinkMarks==0 && g.labels==0);
+        ((LoginPanel)new LoginScreen(app).field).paint(g);
+        ((FeedPanel)new Home(app).field).paint(g);
+        ok(Bitmap.loads==1 && g.homeMarks==3 && g.pinkMarks==1 && g.labels==0);
+    }
     private static void cells(){
         for(int style=1;style<=3;style++){
             int size=FeedLayout.size(style);
@@ -207,7 +218,7 @@ final class GridTest {
         ok(value(h,"top")==4 && active(h,"job")==null && active(h,"warm")==null);
     }
     static void run()throws Exception{
-        cells();
+        wordmark();cells();
         for(int i=0;i<=3;i++){exercise(i);warmScreens(i);}
         interruptions();cursorPages();pressure();
         System.out.println("PASS / 200 warmed screens across four layouts, reverse paging, promotion and cancellation");

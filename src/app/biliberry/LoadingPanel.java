@@ -34,6 +34,6 @@ final class LoadingPanel extends BerryField {
             if(filling && percent>0)rect(g,x,280,(slot-12)*percent/100,7,Pink.MAIN);
             text(g,stages[i],x,302,slot-12,small,i==step?Pink.WINE:Pink.SECOND);
         }
-        text(g,"空格 暂停 / 继续     D 弹幕     M 弹幕设置",22,387,w-44,small,Pink.SECOND);
+        text(g,"空格 暂停 / 继续     F 全屏     D 弹幕     M 弹幕设置",22,387,w-44,small,Pink.SECOND);
     }
 }

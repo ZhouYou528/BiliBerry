@@ -10,6 +10,7 @@ final class WriteScreen extends MainScreen implements Runnable {
     private final BiliBerry app;
     private final Change change;
     private final Account account;
+    private final NetScreen detail;
     private EditField input;
     private LabelField status,copy;
     private final FeedSocket wire=new FeedSocket(ApiTLS.HOST,false);
@@ -17,6 +18,7 @@ final class WriteScreen extends MainScreen implements Runnable {
     WriteScreen(BiliBerry app,Change action){
         super(Manager.NO_HORIZONTAL_SCROLL);
         this.app=app;change=action;account=app.account;
+        detail=app.getActiveScreen() instanceof NetScreen?(NetScreen)app.getActiveScreen():null;
         getMainManager().setBackground(BackgroundFactory.createSolidBackground(Pink.BASE));
         add(label(action.title(),26,Pink.MAIN));
         add(label(account.name+"   ·   av"+action.aid,18,Pink.FOCUS));
@@ -69,7 +71,7 @@ final class WriteScreen extends MainScreen implements Runnable {
         if(preview){
             if((c=='y'||c=='Y') && !app.background && app.getActiveScreen()==this && account==app.account){
                 busy=true;status.setText("提交中，请稍候…");
-                try{new Thread(this).start();}catch(Throwable e){done("启动失败");}
+                try{new Thread(this).start();}catch(Throwable e){done("启动失败",false);}
             }
             return true;
         }
@@ -89,8 +91,10 @@ final class WriteScreen extends MainScreen implements Runnable {
     }
     public void run(){
         String result="已提交，返回列表查看";
+        boolean accepted=false;
         try{
             wire.beginChange(account,change);
+            accepted=true;
         }catch(Throwable e){
             String code=e.getMessage();
             if("API -101".equals(code) || "HTTP 401".equals(code))result="登录失效，请重新扫码";
@@ -101,17 +105,19 @@ final class WriteScreen extends MainScreen implements Runnable {
             else result="结果未确认，请先核对账号记录，勿重复提交";
         }finally{wire.cancel();}
         final String message=result;
-        app.invokeLater(new Runnable(){public void run(){done(message);}});
+        final boolean confirmed=accepted;
+        app.invokeLater(new Runnable(){public void run(){done(message,confirmed);}});
     }
-    private void done(String message){
+    private void done(String message,boolean confirmed){
         if(closed)return;
         busy=false;finished=true;
         if(message.equals("登录失效，请重新扫码") && app.account==account)app.switchAccount(null);
-        if(message.startsWith("已提交") && app.account==account){
+        if(confirmed && app.account==account){
             if(change.kind==Change.COIN)account.coins="";
             app.saved();
         }
-        if(message.startsWith("登录失效") && app.account==account)app.switchAccount(null);
+        if(detail!=null && app.account==account && (change.kind==Change.LIKE || change.kind==Change.UNLIKE || change.kind==Change.COIN))
+            detail.changed(account,change,confirmed);
         status.setText(message+"    Back 返回");
         LogBook.note("ACTION "+change.kind+" / "+message);
     }

@@ -2,11 +2,14 @@ package app.biliberry;
 
 import net.rim.device.api.ui.*;
 
-/** Fixed 120 px below the 640x360 video. Changing text never resizes the decoder field. */
+/** Only an explicit view change resizes the player. Ticks and pause leave it in place. */
 final class PlayerBar extends BerryField {
     private static final int BASE=0x191922,TILE=0x2E2E3D,INK=0xFCFCFF,SOFT=0xC6C6D3,
         ACCENT=0xFF84AC,TRACK=0x40404E,READY=0xB2B2C2;
     static final int LEFT=88,RIGHT=552;
+    static final int NORMAL_HEIGHT=120;
+    private static final int FULL_LEFT=382,SEEK_LEFT=472;
+    private boolean hidden;
     private final BiliBerry app;
     private final Font regular=Font.getDefault().derive(Font.PLAIN,17);
     private final Font bold=Font.getDefault().derive(Font.BOLD,18);
@@ -27,7 +30,13 @@ final class PlayerBar extends BerryField {
         end=duration==0?"--:--":clock(duration);
         text=new LiveText(app,screen,video,this,prefs);
     }
-    protected void layout(int width,int height){setExtent(Math.min(640,width),Math.min(120,height));}
+    protected void layout(int width,int height){
+        setExtent(Math.min(640,width),hidden?0:Math.min(NORMAL_HEIGHT,height));
+    }
+    void setHidden(boolean hide){
+        if(hidden==hide)return;
+        hidden=hide;updateLayout();invalidate();
+    }
     static String clock(int s){
         if(s<3600)return VideoInfo.clock(s);
         return s/3600+":"+(s%3600<600?"0":"")+VideoInfo.clock(s%3600);
@@ -45,13 +54,15 @@ final class PlayerBar extends BerryField {
         if(note.length()!=0 && System.currentTimeMillis()>=until){note="";change=true;}
         second=now;paused=pause;played=position;loaded=buffer;
         text.advance(ms,pause || waiting);
-        if(change)invalidate();
+        if(change)refresh();
     }
-    void buffering(boolean active){if(active!=waiting){waiting=active;invalidate();}}
-    void refresh(){if(!closed)invalidate();}
+    void buffering(boolean active){if(active!=waiting){waiting=active;refresh();}}
+    void refresh(){
+        if(!closed && !hidden)invalidate();
+    }
     boolean moving(){return text.moving();}
     void overlay(Graphics g){if(!closed)text.paint(g);}
-    void notifyUser(String value){note=value;until=System.currentTimeMillis()+2600L;invalidate();}
+    void notifyUser(String value){note=value;until=System.currentTimeMillis()+2600L;refresh();}
     void close(){
         if(closed)return;
         closed=true;text.close();prefs.save();
@@ -59,10 +70,11 @@ final class PlayerBar extends BerryField {
     void apply(){
         if(closed)return;
         text.configure();
-        invalidate();
+        refresh();
     }
     boolean key(char input){
         char k=Character.toLowerCase(input);
+        if(k=='f'){view.toggleFull();return true;}
         if(k=='m'){app.playerSettings();return true;}
         if(k!='d' && k!='p')return false;
         prefs.change(k=='d'?0:1,1);
@@ -76,10 +88,12 @@ final class PlayerBar extends BerryField {
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
         int x=e.getX(1),y=e.getY(1);
+        if(hidden)return false;
         if(y<38){
             if(x>=LEFT-12 && x<=RIGHT+12 && duration>1)view.scrub(at(x,duration));
         }else if(y<63){
-            if(x>=472)view.keyChar(x<554?'j':'l',0,0);
+            if(x>=SEEK_LEFT)view.keyChar(x<554?'j':'l',0,0);
+            else if(x>=FULL_LEFT)key('f');
         }else if(x<164)view.keyChar(' ',0,0);
         else if(x<313)key('d');
         else if(x<449)key('p');
@@ -96,9 +110,11 @@ final class PlayerBar extends BerryField {
         int start=Math.max(0,(w-f.getAdvance(label))/2);
         text(g,label,x+start,y,w-start,f,color);
     }
+    private String message(){return note.length()>0?note:waiting && !paused?"正在缓冲…":text.caption();}
     protected void paint(Graphics g){
-        rect(g,0,0,640,120,BASE);
-        String now=clock(second);
+        if(hidden)return;
+        String now=clock(second),line=message();
+        rect(g,0,0,640,NORMAL_HEIGHT,BASE);
         center(g,now,2,8,84,now.length()>6?tiny:bold,INK);
         center(g,end,554,8,84,end.length()>6?tiny:regular,SOFT);
         int w=RIGHT-LEFT,px=played*w/1000;
@@ -106,10 +122,11 @@ final class PlayerBar extends BerryField {
         pill(g,LEFT,17,loaded*w/1000,6,READY);
         pill(g,LEFT,17,px,6,ACCENT);
         pill(g,LEFT+px-7,13,14,14,ACCENT);
-        String line=note.length()>0?note:waiting && !paused?"正在缓冲…":text.caption();
         boolean info=line.length()>0;
-        text(g,info?line:title,17,37,447,regular,info?ACCENT:INK);
-        center(g,"J −10",472,37,82,regular,SOFT);
+        boolean caption=note.length()==0 && !(waiting && !paused) && text.captionColor()>=0;
+        text(g,info?line:title,17,37,FULL_LEFT-24,regular,info?(caption?text.captionColor():ACCENT):INK);
+        center(g,"F 全屏",FULL_LEFT,37,SEEK_LEFT-FULL_LEFT,regular,ACCENT);
+        center(g,"J −10",SEEK_LEFT,37,82,regular,SOFT);
         center(g,"L +10",554,37,82,regular,SOFT);
         pill(g,14,66,144,44,ACCENT);
         center(g,paused?"空格 继续":"空格 暂停",14,77,144,bold,BASE);

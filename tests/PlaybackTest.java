@@ -6,6 +6,7 @@ import javax.microedition.media.*;
 import javax.microedition.media.control.VideoControl;
 import net.rim.device.api.media.control.AdvancedVideoControl;
 import net.rim.device.api.ui.Field;
+import net.rim.device.api.ui.Graphics;
 import net.rim.device.api.ui.TouchEvent;
 import net.rim.device.api.ui.container.ComponentCanvas;
 import javax.microedition.rms.RecordStore;
@@ -19,7 +20,9 @@ public final class PlaybackTest implements InvocationHandler {
     private PlayerListener listener;
     private Player engine;
     private volatile long time=40000;
-    private boolean rejectSeek;
+    private boolean rejectSeek,rejectResize;
+    private int sourceWidth=640,sourceHeight=360;
+    private Field videoField;
     public Object invoke(Object proxy,Method method,Object[] args) throws Exception {
         String n=method.getName();
         if ("addPlayerListener".equals(n)) { listener=(PlayerListener)args[0]; return null; }
@@ -29,8 +32,11 @@ public final class PlaybackTest implements InvocationHandler {
             return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ VideoControl.class },this);
         }
         if ("initDisplayMode".equals(n)) {
-            attached=true;events.add("display:"+args[0]); return new Field();
+            attached=true;events.add("display:"+args[0]); return videoField=new Field();
         }
+        if ("getSourceWidth".equals(n))return sourceWidth;
+        if ("getSourceHeight".equals(n))return sourceHeight;
+        if ("setDisplaySize".equals(n) && rejectResize){rejectResize=false;throw new MediaException();}
         if ("getMediaTime".equals(n))return Long.valueOf(time);
         if ("setMediaTime".equals(n)){
             events.add("seek:"+args[0]);
@@ -130,6 +136,86 @@ public final class PlaybackTest implements InvocationHandler {
         check(javax.microedition.rms.RecordStore.watchData==null);
         check(MediaConnection.cancelled && events.isEmpty());
     }
+    private Playback playOnline()throws Exception{
+        supported=true;
+        engine=(Player)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Player.class},this);
+        Manager.player=engine;
+        VideoInfo v=new VideoInfo();v.seconds="301";v.cid="18";v.title="full";
+        Playback view=new Playback(new BiliBerry(),2,false,v);
+        playbackThread=new Thread(view);playbackThread.setDaemon(true);playbackThread.start();
+        expect("realize");expect("control:VideoControl");expect("prefetch");
+        expect("display:"+VideoControl.USE_GUI_PRIMITIVE);expect("setDisplaySize");expect("setVisible");expect("start");
+        return view;
+    }
+    private Thread playbackThread;
+    private void closeOnline(Playback view)throws Exception{
+        view.onClose();expect("removePlayerListener");expect("close");playbackThread.join(3000);
+        check(!playbackThread.isAlive() && events.isEmpty());
+    }
+    private void fullscreen()throws Exception{
+        for(int width:new int[]{640,480}){
+            sourceWidth=width;sourceHeight=360;
+            Playback view=playOnline();
+            PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
+            Graphics g=new Graphics();
+            bar.render(g,640,480);
+            check(!view.keyChar('R',0,0) && !view.keyChar('r',0,0));
+            check(bar.touchEvent(new TouchEvent(337,45)) && events.isEmpty());
+            check(bar.touchEvent(new TouchEvent(420,45)));expect("setDisplaySize");
+            bar.render(g,640,480);
+            check(bar.getHeight()==0 && videoField.top==(width==640?60:0));
+            check(view.pictureWidth()==640 && view.pictureHeight()==(width==640?360:480));
+            check(view.keyChar(' ',0,0));expect("stop");
+            check(view.keyChar('J',0,0));expect("seek:0");
+            check(view.onClose());expect("setDisplaySize");
+            bar.render(g,640,480);check(bar.getHeight()==120 && videoField.top==0);
+            check(view.keyChar('f',0,0));expect("setDisplaySize");
+            check(view.touchEvent(new TouchEvent(310,130)));expect("setDisplaySize");
+            check(view.keyChar(' ',0,0));expect("start");
+            rejectResize=true;
+            check(view.keyChar('F',0,0));expect("setDisplaySize");
+            bar.render(g,640,480);check(bar.getHeight()==120);
+            check(view.keyChar('F',0,0));expect("setDisplaySize");
+            rejectResize=true;
+            check(view.onClose());expect("setDisplaySize");
+            bar.render(g,640,480);check(bar.getHeight()==120 && videoField.top==0);
+            closeOnline(view);
+        }
+        System.out.println("PASS / full screen, 16:9 and 4:3, tap, Back, pause, seek and resize rejection");
+    }
+    private void verticalFullscreen()throws Exception{
+        sourceWidth=360;sourceHeight=640;
+        Playback view=playOnline();
+        PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
+        java.lang.reflect.Field field=Playback.class.getDeclaredField("surface");
+        field.setAccessible(true);
+        VideoSurface surface=(VideoSurface)field.get(view);
+        Graphics g=new Graphics();
+        check(view.pictureWidth()==202 && view.pictureHeight()==360 && videoField.left==219);
+        check(bar.key('D') && bar.key('P'));
+        for(int i=0;i<3;i++){
+            check(view.keyChar('F',0,0));expect("setDisplaySize");
+            bar.render(g,640,480);
+            check(bar.getHeight()==0 && videoField.left==185 && videoField.top==0);
+            check(view.pictureWidth()==270 && view.pictureHeight()==480);
+            check(surface.children.size()==2 && surface.children.get(0)==videoField);
+            Field layer=surface.children.get(1);
+            check(layer.left==185 && layer.top==0 && layer.getWidth()==270 && layer.getHeight()==120);
+            if(i==0)check(view.onClose());
+            else if(i==1)check(view.touchEvent(new TouchEvent(320,240)));
+            else check(view.keyChar('f',0,0));
+            expect("setDisplaySize");
+            bar.render(g,640,480);
+            check(bar.getHeight()==120 && videoField.left==219 && videoField.top==0);
+            check(surface.children.size()==2 && surface.children.get(0)==videoField);
+            layer=surface.children.get(1);
+            check(layer.left==219 && layer.top==0 && layer.getWidth()==202 && layer.getHeight()==90);
+        }
+        check(bar.key('P') && bar.key('D'));
+        closeOnline(view);
+        RecordStore.playerData=null;FeedTask.last=null;
+        System.out.println("PASS / vertical video, centered native field, aligned comments, repeated F, tap and Back");
+    }
     private static void clockSteps(){
         RollingClock c=new RollingClock();
         long last=-40;
@@ -198,6 +284,11 @@ public final class PlaybackTest implements InvocationHandler {
         check(FeedTask.last==null && bar.key('D'));
         FeedTask one=FeedTask.last;check(one.page.page==1 && one.page.items.length==120);
         one.finish("第一条",1);
+        one.page.items[0].color=0x80D9FF;
+        bar.tick(1100,500,false);
+        java.lang.reflect.Field liveField=PlayerBar.class.getDeclaredField("text");liveField.setAccessible(true);
+        LiveText caption=(LiveText)liveField.get(bar);
+        check("第一条".equals(caption.caption()) && caption.captionColor()==0x80D9FF);
         check(app.playerPrefs.mode()==2 && surface.children.size()==1);
         check(bar.touchEvent(new TouchEvent(392,84)) && app.playerPrefs.mode()==1);
         check(surface.children.size()==2 && FeedTask.last==one);
@@ -210,6 +301,7 @@ public final class PlaybackTest implements InvocationHandler {
         f=LiveText.class.getDeclaredField("previewUntil");f.setAccessible(true);f.setLong(live,0L);
         bar.tick(1500,500,false);bar.overlay(g);
         check(g.draws==4 && g.opacity==153 && g.alpha==255 && g.y<90 && layer.children.get(0).redraws>0);
+        check(g.color==0x80D9FF && g.shadow==0x101018);
         check(app.delay<=40 && app.delay>=16 && app.scheduled==1 && app.frame!=null);
         long base=System.currentTimeMillis();
         check(((LiveText)live).frameTime(base+950)>((LiveText)live).frameTime(base+400)+450);
@@ -226,10 +318,14 @@ public final class PlaybackTest implements InvocationHandler {
         check(((LiveText)live).frameTime(base+1000)==2500);
         check(bar.touchEvent(new TouchEvent(481,85)) && app.menus==1);
         PlayerPrefs prefs=app.playerPrefs;
+        one.page.items[0].color=0;bar.overlay(g);check(g.color==0 && g.shadow==0xFFFFFF);
+        prefs.change(6,1);bar.overlay(g);check(g.color==0xFFFFFF);
+        prefs.change(6,1);bar.overlay(g);check(g.color==0xFF91B5 && FeedTask.last==one);
         prefs.change(2,1);prefs.change(3,1);prefs.change(4,-1);prefs.change(5,-1);
         check(prefs.save());bar.apply();
         check(surface.children.size()==2 && surface.children.get(1)!=layer && surface.children.get(1).getHeight()==180);
         PlayerPrefs saved=new PlayerPrefs();
+        check(saved.color(0)==0xFF91B5);
         check(saved.mode()==1 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
         f.setLong(live,0L);bar.tick(2500,550,true);bar.overlay(g);check(g.opacity==204 && g.alpha==255);
         budget.setInt(view,MediaBuffer.WAIT);
@@ -264,7 +360,11 @@ public final class PlaybackTest implements InvocationHandler {
             saved=new PlayerPrefs();
             check(saved.mode()==i && saved.onVideo()==(i==1) && saved.alpha()==153 && saved.period()==10000);
         }
+        RecordStore.playerData=new byte[]{1,1,3,2,2,3};
+        saved=new PlayerPrefs();
+        check(saved.mode()==1 && saved.height()==270 && saved.period()==12000 && saved.alpha()==255 && saved.color(17)==17);
         RecordStore.playerData=null;
+        System.out.println("PASS / danmaku RGB, bottom captions, shadow contrast and saved colour migration");
         System.out.println("PASS / playback toggles, canvas, fallback, pause, alpha, migration, segments and late callbacks");
     }
     private static void waitWriter(BiliBerry app)throws Exception{
@@ -363,8 +463,10 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
+        new PlaybackTest().fullscreen();
+        new PlaybackTest().verticalFullscreen();
         clockSteps();earlyText();controls();history();
         new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);
-        System.out.println("PASS / 16 playback scenarios / 55 pauses / resume, seek, denied seek, completion and cancel");
+        System.out.println("PASS / playback scenarios and repeated pauses / resume, seek, denied seek, completion and cancel");
     }
 }

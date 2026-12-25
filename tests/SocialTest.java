@@ -102,7 +102,7 @@ public final class SocialTest {
         ok(!p.preferBackup(a,"other.invalid",900040) && !p.preferBackup(a,a,900040));
     }
     static void var(ByteArrayOutputStream out,int v){
-        while(v>=128){out.write((v&127)|128);v>>>=7;}out.write(v);
+        while((v&~127)!=0){out.write((v&127)|128);v>>>=7;}out.write(v);
     }
     static void segment()throws Exception{
         Catalog c=new Catalog(Catalog.DANMAKU,"55/720",2);
@@ -135,6 +135,16 @@ public final class SocialTest {
         Catalog empty=new Catalog(Catalog.DANMAKU,"42/800",1);empty.path();
         Danmaku.read(new ByteArrayInputStream(new byte[]{10,5,24,7,58,1,'x'}),empty);
         ok(empty.count==0 && empty.more);
+        ByteArrayOutputStream colours=new ByteArrayOutputStream();
+        int[] values={0x0066FF,0,0xFFFFFF,0xFF0000,-1};
+        for(int i=0;i<values.length;i++){
+            ByteArrayOutputStream row=new ByteArrayOutputStream();
+            row.write(16);var(row,i*10000);row.write(58);row.write(1);row.write('b');
+            row.write(40);var(row,values[i]);colours.write(10);var(colours,row.size());row.writeTo(colours);
+        }
+        Danmaku.read(new ByteArrayInputStream(colours.toByteArray()),empty);
+        ok(empty.count==5 && c.items[0].color==0xFFFFFF);
+        for(int i=0;i<values.length;i++)ok(empty.items[i].color==(i==4?0xFFFFFF:values[i]));
         for(byte[] bad:new byte[][]{{10,8,16},{10,2,58,10},{0},{10,-1,-1,-1,-1,9},{123,125}})
             reject(()->Danmaku.read(new ByteArrayInputStream(bad),empty));
     }

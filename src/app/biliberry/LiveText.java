@@ -28,7 +28,7 @@ final class LiveText implements FeedTarget,Runnable {
     private final int[] visibleRows=new int[5];
     private Font font;
     private boolean drawn,preview;
-    private int mode;
+    private int mode,canvasWidth=640,canvasHeight=90;
     private long previewUntil;
     private boolean configured;
     private final int[] lanes=new int[5];
@@ -60,7 +60,10 @@ final class LiveText implements FeedTarget,Runnable {
     void configure(){
         configured=true;
         mode=prefs.mode();
-        if(!screen.setOverlay(mode==1?prefs.height():0) && mode==1){
+        canvasWidth=screen.pictureWidth();
+        canvasHeight=Math.max(1,screen.pictureHeight()*prefs.height()/360);
+        dirtyFrom=dirtyTo=0;
+        if(!screen.setOverlay(mode==1?canvasHeight:0) && mode==1){
             mode=2;prefs.change(1,1);bar.notifyUser("画面叠加不可用，已改用底栏");
         }
         if(mode==0)cancel();
@@ -117,7 +120,7 @@ final class LiveText implements FeedTarget,Runnable {
         if(segment.count>0){ready();arrange();}
         else if(complete)message="这一段暂无弹幕";
     }
-    private int rows(){return Math.min(lanes.length,prefs.height()/(prefs.font()+9));}
+    private int rows(){return Math.max(1,Math.min(lanes.length,canvasHeight/(prefs.font()+9)));}
     private void arrange(){
         if(mode!=1)return;
         if(font==null)font=Font.getDefault().derive(Font.BOLD,prefs.font());
@@ -134,7 +137,10 @@ final class LiveText implements FeedTarget,Runnable {
             lane=(lane+1)%count;
         }
     }
+    private int captionColor=-1;
+    int captionColor(){return captionColor;}
     String caption(){
+        captionColor=-1;
         if(message.length()>0)return message;
         if(mode==2 && segment!=null){
             for(int i=segment.count-1;i>=0;i--){
@@ -142,6 +148,9 @@ final class LiveText implements FeedTarget,Runnable {
                 long age=clock-item.second*1000L;
                 if(age>=0){
                     if(age>=prefs.period())return "";
+                    int rgb=prefs.color(item.color);
+                    // The bottom bar is always dark. Lift dark originals there only.
+                    captionColor=PlayerPrefs.dark(rgb)?((rgb>>1)&0x7F7F7F)+0x808080:rgb;
                     firstDraw();return item.title;
                 }
             }
@@ -204,11 +213,11 @@ final class LiveText implements FeedTarget,Runnable {
             redraw();
     }
     private int laneY(int row){
-        return 6+row*(prefs.height()-prefs.font()-14)/Math.max(1,rows()-1);
+        return 6+row*(canvasHeight-prefs.font()-14)/Math.max(1,rows()-1);
     }
     // Invalidate the vertical span of current and previous rows, including the text shadow.
     private void redraw(){
-        int first=preview?8:prefs.height(),end=preview?prefs.font()+22:0;
+        int first=preview?8:canvasHeight,end=preview?prefs.font()+22:0;
         if(!preview)for(int j=0;j<visibleCount;j++){
             int y=laneY(track[visibleRows[j]]);
             first=Math.min(first,y-3);end=Math.max(end,y+prefs.font()+10);
@@ -241,6 +250,10 @@ final class LiveText implements FeedTarget,Runnable {
             app.invokeLater(this,Math.max(16L,frameMs-cost),false);
         }catch(RuntimeException unavailable){queued=false;}
     }
+    private void line(Graphics g,String title,int x,int y,int limit,int rgb){
+        g.setColor(PlayerPrefs.dark(rgb)?0xFFFFFF:0x101018);g.drawText(title,x+2,y+2,DrawStyle.ELLIPSIS,limit);
+        g.setColor(rgb);g.drawText(title,x,y,DrawStyle.ELLIPSIS,limit);
+    }
     void paint(Graphics g){
         if((!drawn && !preview) || font==null || mode!=1)return;
         long start=System.currentTimeMillis(),position=frameTime(start);
@@ -248,9 +261,7 @@ final class LiveText implements FeedTarget,Runnable {
         try{
             g.setFont(font);g.setGlobalAlpha(prefs.alpha());
             if(preview){
-                int y=12;
-                g.setColor(0x101018);g.drawText("画面弹幕已开启",22,y+2,DrawStyle.ELLIPSIS,200);
-                g.setColor(0xFFFFFF);g.drawText("画面弹幕已开启",20,y,DrawStyle.ELLIPSIS,200);
+                line(g,"画面弹幕已开启",20,12,200,prefs.color(0xFFFFFF));
                 return;
             }
             if(segment==null)return;
@@ -261,11 +272,10 @@ final class LiveText implements FeedTarget,Runnable {
                 long age=position-item.second*1000L;
                 if(age<0)break;
                 if(row<0 || age>=prefs.period())continue;
-                int x=640-(int)((640+widths[i])*age/prefs.period());
+                int x=canvasWidth-(int)((canvasWidth+widths[i])*age/prefs.period());
                 int y=laneY(row);
-                if(x<640)firstDraw();
-                g.setColor(0x101018);g.drawText(item.title,x+2,y+2,DrawStyle.ELLIPSIS,460);
-                g.setColor(0xFFFFFF);g.drawText(item.title,x,y,DrawStyle.ELLIPSIS,460);
+                if(x<canvasWidth)firstDraw();
+                line(g,item.title,x,y,460,prefs.color(item.color));
             }
         }finally{g.setGlobalAlpha(alpha);}
         nextFrame(start);

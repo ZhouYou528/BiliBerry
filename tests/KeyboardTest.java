@@ -91,7 +91,12 @@ public final class KeyboardTest {
         view.info=VideoInfo.parse("{\"code\":0,\"data\":{"+AccountTest.video+",\"aid\":34,\"pages\":["+pages+"]}}",VideoInfo.ID);
         for(char c:"d jJK\r".toCharArray())ok(n.keyChar(c,0,0));
         ok(!view.picking && view.info.index==8);
-        n.keyChar('\r',0,0);ok("109".equals(app.opened));
+        view.resume=32;
+        app.opened=null;
+        ok(!n.keyChar('T',0,0) && !n.keyChar('t',0,0));
+        view.touchEvent(new net.rim.device.api.ui.TouchEvent(332,402));
+        ok(app.opened==null);
+        n.keyChar('\r',0,0);ok("109".equals(app.opened) && app.seek==32);
         n.keyChar('C',0,0);ok("34".equals(app.opened));
         n.keyChar('d',0,0);n.keyChar('P',0,0);n.onClose();ok(!view.picking && view.info.index==8);
         ok(n.onMenu(0) && view.more);
@@ -101,9 +106,11 @@ public final class KeyboardTest {
         n.keyChar('N',0,0);ok("11/109/120".equals(app.opened));
         n.keyChar('F',0,0);ok("6/34".equals(app.opened));
         n.keyChar('O',0,0);ok(app.change.kind==Change.QUEUE);
-        n.keyChar('Y',0,0);ok(app.change.kind==Change.COIN);
+        ok(n.actions().equals("ivnfocl"));
+        n.keyChar('Y',0,0);ok(app.change.kind==Change.QUEUE);
         n.onClose();ok(!view.more);
-        n.keyChar('A',0,0);ok(app.change.kind==Change.LIKE);
+        n.keyChar('A',0,0);ok(view.more && app.change.kind==Change.QUEUE);
+        n.onClose();
         n.cloudProgress(VideoInfo.ID,"109",34);ok(n.resume(view.info)==34);
         n.cloudProgress(VideoInfo.ID,"105",34);ok(n.resume(view.info)==0);
         n.playAt(92);ok(app.seek==92);n.playAt(120);ok(app.seek==92);
@@ -160,6 +167,117 @@ public final class KeyboardTest {
         dm.catalog().items[0]=new Item();dm.catalog().items[0].second=765;dm.catalog().count=1;
         press(dm,"T");ok("play/765".equals(app.opened));
     }
+    private static void profiles()throws Exception{
+        BiliBerry app=new BiliBerry();
+        app.account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
+        app.login();
+        ProfilePanel view=(ProfilePanel)app.screen.field;
+        app.job.complete("{\"following\":3,\"follower\":2,\"dynamic_count\":4}");
+        int[] modes={Catalog.FOLLOWING,Catalog.FANS,Catalog.POSTS,Catalog.UPLOADS};
+        for(int i=0;i<4;i++){
+            app.screen.keyChar("UATV".charAt(i),0,0);
+            ok(app.opened.equals(modes[i]+"/"));
+            app.opened="";
+            view.touchEvent(new net.rim.device.api.ui.TouchEvent(40+i*150,180));
+            ok(app.opened.equals(modes[i]+"/"));
+        }
+        app.screen.keyChar('o',0,0);ok(app.screen==null);
+        Home list=new Home(app,Catalog.FANS,"");list.start();
+        StringBuilder people=new StringBuilder("{\"total\":11,\"list\":[");
+        for(int i=0;i<10;i++){
+            if(i>0)people.append(',');
+            people.append(AccountTest.person.replace("42",""+(10+i)));
+        }
+        app.job.complete(people+"]}");
+        FeedPanel feed=(FeedPanel)list.field;
+        ok(Item.avatar(app.job.paths[0]) && app.job.paths[1]==null);
+        feed.cover(app.job,app.job.paths[0],new net.rim.device.api.system.Bitmap(40,40));
+        ok(app.covers.get(app.job.paths[0])!=null && app.avatar==null);
+        feed.paint(new net.rim.device.api.ui.Graphics());
+        press(list,"j\r");ok(app.opened.equals(Catalog.UPLOADS+"/11"));
+        press(list,"   ");ok(app.job.page.page==2);
+        app.job.complete("{\"total\":11,\"list\":["+AccountTest.person+"]}");
+        ok(list.catalog().count==11 && !list.catalog().more);
+        press(list,"j\r");ok(app.opened.equals(Catalog.UPLOADS+"/42"));
+        Home post=new Home(app,Catalog.POSTS,"");post.start();
+        app.job.complete("{\"items\":["+AccountTest.spaceText+","+AccountTest.spaceVideo+"],\"has_more\":true,\"offset\":\"56\"}");
+        ok(app.job.page.query.equals("56"));
+        app.job.complete("{\"items\":["+AccountTest.videoForward+"],\"has_more\":false}");
+        ok(post.catalog().count==3);
+        press(post,"\r");ok((Boolean)read(post.field,"reading"));
+        app.opened="";press(post,"T");ok(app.opened.equals(""));post.onClose();
+        FeedPanel timeline=(FeedPanel)post.field;
+        press(post,"j\r");ok(app.opened.equals(VideoInfo.ID) && !(Boolean)read(timeline,"reading"));
+        app.opened="";ok(timeline.navigationClick(0,0) && app.opened.equals(VideoInfo.ID));
+        app.opened="";press(post,"W");ok((Boolean)read(timeline,"reading") && app.opened.equals(""));
+        press(post,"T");ok(app.opened.equals(VideoInfo.ID));post.onClose();
+        app.opened="";press(post,"T");ok(app.opened.equals(VideoInfo.ID));
+        app.opened="";timeline.touchEvent(new net.rim.device.api.ui.TouchEvent(80,375));
+        ok(app.opened.equals("BV1234567890") && !(Boolean)read(timeline,"reading"));
+        app.opened="";timeline.touchEvent(new net.rim.device.api.ui.TouchEvent(200,83));
+        ok((Boolean)read(timeline,"reading") && app.opened.equals(""));post.onClose();
+        timeline.touchEvent(new net.rim.device.api.ui.TouchEvent(80,83));
+        ok(app.opened.equals("BV1234567890") && !(Boolean)read(timeline,"reading"));
+        app.opened="";timeline.touchEvent(new net.rim.device.api.ui.TouchEvent(220,145));
+        ok((Boolean)read(timeline,"reading") && app.opened.equals(""));post.onClose();
+        timeline.touchEvent(new net.rim.device.api.ui.TouchEvent(220,255));
+        ok(app.opened.equals(VideoInfo.ID) && !(Boolean)read(timeline,"reading"));
+        System.out.println("PASS / video posts and reposts open details directly, Enter, trackpad, touch, optional full text");
+        Home uploads=new Home(app,Catalog.UPLOADS,"");uploads.start();
+        app.job.complete(AccountTest.uploads.replace("12}","1}"));
+        app.opened="";press(uploads,"\r");ok(VideoInfo.ID.equals(app.opened));
+        press(list,"r");FeedTask late=app.job;
+        app.switchAccount(null);
+        late.complete("{\"list\":["+AccountTest.person+"]}");
+        ok(list.catalog()==null && !list.profileActive());
+        System.out.println("PASS / profile shortcuts, touch, avatars, page merge, posts, videos and logout isolation");
+    }
+    static void submit(BiliBerry app,int kind)throws Exception{
+        ok(app.form!=null && app.change.kind==kind);
+        WriteScreen form=app.form;
+        form.keyChar('\r',0,0);form.keyChar('y',0,0);
+        for(int i=0;i<100 && !(Boolean)read(form,"finished");i++)Thread.sleep(10);
+        ok((Boolean)read(form,"finished"));form.onClose();
+    }
+    private static void relation()throws Exception{
+        BiliBerry app=new BiliBerry();app.account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
+        NetScreen screen=app.detail=new NetScreen(app,VideoInfo.ID,"","");
+        ProgressPanel view=(ProgressPanel)screen.field;
+        view.info=VideoInfo.parse("{\"code\":0,\"data\":{"+AccountTest.video+",\"aid\":34,\"cid\":1,\"duration\":100}}",VideoInfo.ID);
+        screen.keyChar('m',0,0);
+        ok(app.job.page.mode==Catalog.RELATION && app.job.page.query.equals("34") && screen.actions().equals("ivnfoc"));
+        screen.keyChar('a',0,0);screen.keyChar('y',0,0);ok(app.form==null);
+        app.job.complete("{\"like\":false,\"coin\":0}");
+        ok(screen.actions().equals("ivnfocay") && screen.status().contains("未点赞") && screen.status().contains("未投币"));
+        screen.keyChar('z',0,0);ok(app.form==null);
+        view.touchEvent(new net.rim.device.api.ui.TouchEvent(100,387));
+        submit(app,Change.LIKE);
+        ok(screen.actions().equals("ivnfoczy") && screen.status().contains("已点赞"));
+        screen.keyChar('a',0,0);ok(app.form==null);
+        screen.keyChar('y',0,0);submit(app,Change.COIN);
+        ok(screen.actions().endsWith("zy") && screen.status().contains("已投 1 枚"));
+        view.touchEvent(new net.rim.device.api.ui.TouchEvent(418,387));submit(app,Change.COIN);
+        ok(screen.actions().equals("ivnfocz") && screen.status().contains("已投满"));
+        screen.keyChar('y',0,0);ok(app.form==null);
+        screen.keyChar('z',0,0);submit(app,Change.UNLIKE);
+        ok(screen.actions().equals("ivnfoca"));
+        screen.keyChar('r',0,0);FeedTask interrupted=app.job;
+        screen.pauseCover();ok(interrupted.cancelled);screen.resumeCover();
+        interrupted.complete("{\"like\":false,\"coin\":0}");ok(screen.actions().equals("ivnfoc"));
+        app.job.owner.finish(app.job,app.job.page,false,"TIMEOUT");
+        ok(screen.actions().equals("ivnfocr"));screen.keyChar('y',0,0);ok(app.form==null);
+        screen.keyChar('r',0,0);view.info.coinLimit=1;
+        app.job.complete("{\"like\":1,\"coin\":1}");ok(screen.actions().equals("ivnfocz"));
+        view.info.authorMid=app.account.mid;view.info.coinLimit=2;
+        ok(screen.actions().equals("ivnfocz") && screen.status().contains("自己的投稿"));
+        screen.changed(app.account,new Change(Change.UNLIKE,"34","","","test"),false);
+        ok(screen.actions().equals("ivnfoc"));
+        screen.resumeCover();ok(app.job.page.mode==Catalog.RELATION);
+        app.job.complete("{\"like\":true,\"coin\":1}");ok(screen.actions().equals("ivnfocz"));
+        screen.keyChar('r',0,0);app.job.owner.finish(app.job,app.job.page,false,"API -101");
+        ok(app.account==null && screen.actions().equals("ivnfocl"));
+        System.out.println("PASS / relation state, touch and key guards, confirmed likes, 0/1/2 coins, retry and expiry");
+    }
     static void waitFor(UpdatePanel panel)throws Exception{
         for(int i=0;i<200 && panel.checking;i++)Thread.sleep(10);
         ok(!panel.checking);
@@ -186,18 +304,46 @@ public final class KeyboardTest {
         UpdatePanel p=(UpdatePanel)u.field;
         u.keyChar('I',0,0);ok(!p.checking && Registry.calls==0);
         ok(!u.keyChar('t',0,0) && !p.checking && Registry.calls==0);
+        int before=app.updateCalls;
+        for(char k:"ADMIN".toCharArray())ok(u.keyChar(k,0,0));
+        ok(p.admin && p.channel==0 && app.updateCalls==before && Registry.calls==0);
+        u.keyChar('a',0,0);u.keyChar((char)8,0,0);ok(p.typed==0);
+        for(int i=0;i<8;i++)u.keyChar('a',0,0);
+        u.choose();
+        long until=System.currentTimeMillis()+5000;
+        while(read(u,"pairing")!=null && System.currentTimeMillis()<until)Thread.sleep(5);
+        ok(p.admin && p.channel==0 && p.typed==0 && p.hint.contains("BiliBerry.pair"));
+        u.onClose();ok(!p.admin && app.update==u && read(u,"code")==null);
         u.onClose();
-        press(app.home,"MAL");ok("logs".equals(app.opened));
+        press(app.home,"MA");
+        FeedPanel advanced=(FeedPanel)app.home.field;
+        ok((Boolean)read(advanced,"advanced"));
+        ok(java.util.Arrays.equals((String[])read(advanced,"ADVANCED"),new String[]{"运行日志","离线自检","联网测试"}));
+        app.opened=null;
+        press(app.home,"ABNIVR");
+        ok(app.update==null && app.opened==null && Registry.calls==0);
+        press(app.home,"L");ok("logs".equals(app.opened));
         press(app.home,"T");ok("self".equals(app.opened));
-        press(app.home,"I");
-        p=(UpdatePanel)app.update.field;
-        waitFor(p);ok(p.diagnostic && p.message.contains("打开") && Registry.calls==0);
-        app.update.onClose();app.home.onClose();app.home.onClose();
-        ok(!app.home.keyChar('l',0,0));ok("self".equals(app.opened) && !app.home.keyChar('t',0,0));
+        press(app.home,"W");ok("net".equals(app.opened));
+        press(app.home,"jjj\r");ok("net".equals(app.opened) && (Integer)read(advanced,"option")==2);
+        press(app.home,"kkkk\r");ok("logs".equals(app.opened));
+        for(int i=0;i<3;i++){
+            advanced.touchEvent(new net.rim.device.api.ui.TouchEvent(320,119+90*i));
+            ok((Integer)read(advanced,"option")==i);
+        }
+        app.opened=null;
+        advanced.touchEvent(new net.rim.device.api.ui.TouchEvent(320,389));
+        ok(app.opened==null && Registry.calls==0);
+        ok(!(Boolean)read(advanced,"advanced") && (Integer)read(advanced,"option")==6);
+        press(app.home,"AW");ok("net".equals(app.opened));
+        advanced.paint(new net.rim.device.api.ui.Graphics());
+        app.home.onClose();ok(!(Boolean)read(advanced,"advanced") && (Integer)read(advanced,"option")==6);
+        app.home.onClose();ok(!(Boolean)read(advanced,"menuOpen"));
+        ok(!app.home.keyChar('l',0,0) && "net".equals(app.opened));
         press(app.home,"U");u=app.update;p=(UpdatePanel)u.field;
-        u.show(null,new OtaFiles(),null);p.files.invalid=true;
+        u.show(null,new OtaFiles(),null);p.selected().files.invalid=true;
         u.keyChar('I',0,0);waitFor(p);ok(!p.queued && Registry.calls==0);
-        ok(p.files==null);u.show(null,new OtaFiles(),null);
+        ok(p.selected().files==null);u.show(null,new OtaFiles(),null);
         u.keyChar('I',0,0);u.keyChar('i',0,0);waitFor(p);
         ok(p.exit && p.queued && Registry.calls==2);
         u.keyChar('i',0,0);ok(Registry.calls==2);
@@ -205,18 +351,29 @@ public final class KeyboardTest {
     }
     public static void main(String[] args)throws Exception{
         BiliBerry app=new BiliBerry();
-        list(app);entry(app);parts(app);social();ota(app);GridTest.run();
+        list(app);entry(app);parts(app);social();profiles();relation();ota(app);GridTest.run();
         BiliBerry settings=new BiliBerry();
         press(settings.home,"md");PlayerMenu menu=settings.menu;
         ok(menu!=null);
-        for(char k:"njnjbjb".toCharArray())ok(menu.keyChar(k,0,0));
+        for(char k:"njnjbjbjn".toCharArray())ok(menu.keyChar(k,0,0));
         ok(menu.onClose() && settings.menu==null);
         PlayerPrefs saved=new PlayerPrefs();
         ok(saved.mode()==0 && saved.alpha()==204 && saved.height()==180 && saved.font()==17 && saved.period()==8000);
+        ok(saved.label(6).equals("纯白") && saved.color(0)==0xFFFFFF);
         System.out.println("PASS / "+checks+" keyboard and JAD handoff checks");
     }
 }
 final class OtaFiles {
+    Ota plan;static int accepted;
+    OtaFiles(){}
+    OtaFiles(Ota p){plan=p;}
+    boolean exists(int i){return false;}
+    void put(int i,byte[] plain)throws IOException{
+        plan.check(i,plain);
+        byte[] expected=java.nio.file.Files.readAllBytes(FeedSocket.stableRoot.resolve(plan.path(i)));
+        if(!java.util.Arrays.equals(expected,plain))throw new AssertionError();
+        accepted++;
+    }
     boolean invalid;
     String label="";
     String verifiedJad()throws IOException{

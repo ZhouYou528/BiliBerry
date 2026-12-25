@@ -24,7 +24,7 @@ final class FeedPages {
             boolean duplicate=false;
             for(int j=0;j<old.count;j++){
                 Item other=old.items[j];
-                if(row.bv.equals(other.bv) && (batch.mode!=Catalog.HISTORY || row.watchCid.equals(other.watchCid))){
+                if(row.same(other,batch.mode)){
                     duplicate=true;break;
                 }
             }

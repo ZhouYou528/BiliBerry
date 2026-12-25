@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "1.0.0";
+    static final String VERSION = "1.1.1";
     final WatchSync watch=new WatchSync(this);
     Account account;
     private RestoreLogin restore;
@@ -91,25 +91,18 @@ public final class BiliBerry extends UiApplication {
         if(!cleaned){LogBook.note("Legacy watch cleanup unavailable");home.setResult(0,"提示","旧版观看记录未能清理，下次启动会重试");}
         invokeLater(new Runnable(){
             public void run(){
-                if(!background && getActiveScreen()==home && updater==null && offer==null)startUpdate(null);
+                if(!background && getActiveScreen()==home && updater==null && offer==null)startUpdate(null,BetaAccess.state()==BetaAccess.BETA);
             }
         },6000L,false);
-    }
-    void inspectInstaller(){
-        if(getActiveScreen()!=home || active!=null || updatePage!=null)return;
-        stopUpdate();
-        updatePage=new UpdateScreen(this);pushScreen(updatePage);updatePage.inspect();
     }
     void updates(){
         if(getActiveScreen()!=home || active!=null || updatePage!=null)return;
         updatePage=new UpdateScreen(this);pushScreen(updatePage);
-        if(updater!=null)updatePage.progress(-1,0);
-        else if(offer!=null)updatePage.show(offer,null,null);
-        else updatePage.run(false);
+        updatePage.begin(offer,updater);
     }
-    void startUpdate(Ota download){
+    void startUpdate(Ota download,boolean beta){
         if(updater!=null)return;
-        updater=new OtaJob(this,download);
+        updater=new OtaJob(this,download,beta);
         try{new Thread(updater).start();}
         catch(Throwable e){otaDone(updater,null,null,"启动失败");}
     }
@@ -119,11 +112,15 @@ public final class BiliBerry extends UiApplication {
     void otaDone(OtaJob source,Ota info,OtaFiles files,String error){
         if(source!=updater)return;
         updater=null;
-        if(info!=null){
-            try{offer=info.newer(VERSION)?info:null;}catch(java.io.IOException e){offer=null;}
-            home.offer(offer==null?"":offer.version);
-        }
         if(updatePage!=null)updatePage.show(info,files,error);
+        else if(info!=null)updateOffer(info);
+    }
+    void updateOffer(Ota info){
+        try{offer=info!=null && info.newer(VERSION)?info:null;}catch(java.io.IOException e){offer=null;}
+        home.offer(offer==null?"":(offer.beta?"内测 ":"")+offer.version);
+    }
+    void resetChannel(){
+        stopUpdate();updateOffer(null);
     }
     void closeUpdate(){
         stopUpdate();updatePage=null;
@@ -136,22 +133,7 @@ public final class BiliBerry extends UiApplication {
     private void stopUpdate(){
         if(updater!=null){
             updater.cancel();updater=null;
-            if(updatePage!=null)updatePage.show(null,null,"已暂停，按 R 重新检查");
-        }
-    }
-
-    void play(int mode, boolean nativeWindow) {
-        if (active != null || getActiveScreen() != home) return;
-        try {
-            active = new Playback(this, mode, nativeWindow);
-            home.setResult(mode, "BUSY", "Loading MP4...");
-            pushScreen(active);
-            active.begin();
-        } catch (Throwable e) {
-            LogBook.failure("PLAYER UI",e);
-            if (active != null && getActiveScreen() == active) popScreen(active);
-            active = null;
-            home.setResult(mode, "UI ERR", Codes.reason(e));
+            if(updatePage!=null)updatePage.paused();
         }
     }
 
@@ -259,7 +241,9 @@ public final class BiliBerry extends UiApplication {
     void network(boolean offline,String id){network(offline,id,"","");}
     void network(boolean offline,String id,String picture,String preferred) {network(offline,id,picture,preferred,0);}
     void network(boolean offline,String id,String picture,String preferred,int position) {
-        if (active!=null || getActiveScreen()!=home) return;
+        if(active!=null || background || !(getActiveScreen() instanceof Home))return;
+        Home source=(Home)getActiveScreen();
+        if(source!=home && !source.profileActive())return;
         NetScreen view=null;
         try{
             view=new NetScreen(this,id,picture,offline?"":preferred);
@@ -269,7 +253,7 @@ public final class BiliBerry extends UiApplication {
         }catch(Throwable e){
             LogBook.failure("NETWORK UI",e);
             if(view!=null && getActiveScreen()==view)view.onClose();
-            home.setResult(0,"提示","暂时无法打开视频，请重试");
+            source.setResult(0,"提示","暂时无法打开视频，请重试");
         }
     }
     void logs(){
@@ -287,7 +271,6 @@ public final class BiliBerry extends UiApplication {
         active = null;
         NetScreen from=origin;origin=null;
         if(from!=null)from.played(detail);
-        else home.setResult(screen.mode, state, detail);
     }
 
     public void activate(){

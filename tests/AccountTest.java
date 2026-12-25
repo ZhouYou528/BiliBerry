@@ -83,8 +83,63 @@ public final class AccountTest {
         ok(!page(Catalog.FAVORITES,"{\"medias\":null,\"has_more\":false}").more);
         ok(page(Catalog.FAVORITES,favorites.replace("示例视频","已失效视频")).count==0);
     }
+    static final String person="{\"mid\":42,\"uname\":\"小明\",\"face\":\"https://i1.hdslb.com/bfs/face/test.jpg\",\"sign\":\"签名\",\"attribute\":6}";
+    static final String spaceVideo="{\"id_str\":\"901\",\"type\":\"DYNAMIC_TYPE_AV\",\"modules\":{\"module_author\":{\"pub_time\":\"昨天\"},"
+        +"\"module_dynamic\":{\"major\":{\"archive\":{"+video+"}},\"desc\":{\"text\":\"新作\"}}}}";
+    static final String spaceText="{\"id_str\":\"902\",\"type\":\"DYNAMIC_TYPE_WORD\",\"modules\":{\"module_dynamic\":{\"desc\":{\"text\":\"日常\"}}}}";
+    static final String videoForward="{\"type\":\"DYNAMIC_TYPE_FORWARD\",\"id_str\":\"911\",\"orig\":"+
+        spaceVideo.replace(VideoInfo.ID,"BV1234567890").replace("\"archive\":{","\"archive\":{\"cover\":\"https://i1.hdslb.com/bfs/archive/abc.jpg\",")+"}";
+    static final String uploads="{\"page\":{\"count\":12},\"list\":{\"vlist\":[{"+video+",\"author\":\"小明\",\"length\":\"3:10\"}]}}";
+    static void profile()throws Exception{
+        Account user=new Account(nav(),session);
+        for(int mode:new int[]{Catalog.FOLLOWING,Catalog.FANS,Catalog.UPLOADS,Catalog.POSTS,Catalog.RELATION}){
+            Catalog invalid=new Catalog(mode,"42&mid=100",2);
+            ok(invalid.personal());
+            try{user.path(invalid);throw new AssertionError();}catch(IOException good){checks++;}
+            try{invalid.path();throw new AssertionError();}catch(IOException good){checks++;}
+        }
+        for(int mode:new int[]{Catalog.FOLLOWING,Catalog.FANS}){
+            Catalog data=page(mode,"{\"total\":11,\"list\":["+person+","+person+","+person.replace("42","43")+",{\"uname\":\"missing\"}]}");
+            ok(data.count==2 && data.more && data.items[0].entryId.equals("42") && data.items[1].entryId.equals("43"));
+            ok(data.items[0].title.equals("小明") && data.items[0].owner.equals("签名") && Item.avatar(data.items[0].picture));
+            ok(user.path(data).equals("/x/relation/"+(mode==Catalog.FOLLOWING?"followings":"fans")+"?vmid=701&pn=1&ps=10"));
+            Catalog second=new Catalog(mode,"",2);
+            second.parse("{\"code\":0,\"data\":{\"total\":11,\"list\":["+person+","+person.replace("42","44")+"]}}");
+            ok(!second.more && FeedPages.join(data,second).count==3);
+            ok(!page(mode,"{\"total\":1001,\"list\":[]}").more);
+        }
+        Catalog videos=page(Catalog.UPLOADS,uploads);
+        ok(videos.count==1 && videos.more && videos.items[0].time.equals("3:10"));
+        ok(user.path(videos).matches("/x/space/wbi/arc/search\\?mid=701&order=pubdate&pn=1&ps=10&wts=[0-9]+&w_rid=[a-f0-9]{32}"));
+        ok(user.path(new Catalog(Catalog.UPLOADS,"42",2)).contains("mid=42&order=pubdate&pn=2&ps=10"));
+        try{page(Catalog.UPLOADS,"{\"is_risk\":true}");throw new AssertionError();}catch(IOException ex){ok("API -352".equals(ex.getMessage()));}
+        String forward="{\"type\":\"DYNAMIC_TYPE_FORWARD\",\"id_str\":\"904\",\"orig\":"+spaceText+"}";
+        Catalog items=page(Catalog.POSTS,"{\"offset\":\"779\",\"has_more\":true,\"items\":["+spaceText+","+spaceVideo+","+
+            spaceText.replace("902","903").replace("WORD","DRAW")+","+forward+","+spaceText+","+
+            spaceText.replace("\"902\"","\"909\",\"visible\":false")+"]}");
+        ok(items.more && items.count==4 && items.items[0].title.equals("日常"));
+        ok(items.items[1].stat.equals("昨天") && items.items[1].bv.equals(VideoInfo.ID) && items.items[1].title.equals("新作 · 示例视频"));
+        ok(items.items[2].owner.equals("图文") && items.items[3].title.equals("原动态  日常"));
+        String hidden=videoForward.substring(0,videoForward.length()-2).replace("911","912")+",\"visible\":false}}";
+        String broken=videoForward.replace("911","913").replace("BV1234567890","bad");
+        Catalog quoted=page(Catalog.POSTS,"{\"items\":["+videoForward+","+hidden+","+broken+","+forward+"]}");
+        ok(quoted.count==4 && quoted.items[0].bv.equals("BV1234567890") && Item.validPicture(quoted.items[0].picture));
+        ok(quoted.items[0].title.equals("原动态  新作 · 示例视频") && quoted.items[1].title.equals("转发动态"));
+        for(int i=1;i<4;i++)ok(quoted.items[i].bv.length()==0 && quoted.items[i].picture.length()==0);
+        ok(user.path(items).contains("feed/space?host_mid=701&") && user.path(new Catalog(Catalog.POSTS,items.offset,2)).endsWith("&offset=779"));
+        ok(!page(Catalog.POSTS,"{\"offset\":\"bad&x\",\"has_more\":true,\"items\":[]}").more);
+        Catalog rel=page(Catalog.RELATION,"{\"like\":true,\"coin\":2}");
+        VideoInfo repost=VideoInfo.parse("{\"code\":0,\"data\":{"+video+",\"copyright\":2,\"owner\":{\"mid\":701},"
+            +"\"pages\":[{\"cid\":1,\"duration\":42},{\"cid\":2,\"duration\":33}]}}",VideoInfo.ID);
+        ok(repost.select(1).coinLimit==1 && "701".equals(repost.select(1).authorMid));
+        ok(rel.liked==1 && rel.coins==2 && user.path(new Catalog(Catalog.RELATION,"123",1)).equals("/x/web-interface/archive/relation?aid=123"));
+        for(String bad:new String[]{"{}","{\"like\":null,\"coin\":0}","{\"like\":true,\"coin\":3}","{\"like\":0}"}){
+            try{page(Catalog.RELATION,bad);throw new AssertionError();}catch(IOException good){checks++;}
+        }
+        System.out.println("PASS / personal routes, people IDs, uploads, space timeline, quoted posts and relation validation");
+    }
     public static void main(String[] args)throws Exception{
-        login();feeds();
+        login();feeds();profile();
         byte[] api=Files.readAllBytes(Paths.get(args[0],"api-checked.der"));
         byte[] game=Files.readAllBytes(Paths.get(args[0],"login-game-checked.der"));
         ok(ApiTLS.trusted(ApiTLS.PASSPORT,api) && !ApiTLS.trusted(ApiTLS.GAME,api));

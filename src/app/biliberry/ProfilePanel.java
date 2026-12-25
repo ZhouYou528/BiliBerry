@@ -5,13 +5,15 @@ import net.rim.device.api.system.Bitmap;
 
 /** Session data only. Keep one small avatar and cancel both lanes when leaving. */
 final class ProfilePanel extends BerryField implements FeedTarget {
-    private static final String[] LABEL={"稍后再看","我的收藏","关注动态","观看历史","个性推荐","退出登录"};
-    private static final String KEYS="ofdygx";
-    private static final int[] TAB={Catalog.LATER,Catalog.FOLDERS,Catalog.DYNAMIC,Catalog.HISTORY,Catalog.RECOMMEND};
+    private static final String[] LABEL={"关注","粉丝","我的动态","我的投稿","稍后再看","我的收藏","关注动态","观看历史","个性推荐","退出登录"};
+    private static final String KEYS="uatvofdygx";
+    private static final int[] TAB={Catalog.FOLLOWING,Catalog.FANS,Catalog.POSTS,Catalog.UPLOADS,
+        Catalog.LATER,Catalog.FOLDERS,Catalog.DYNAMIC,Catalog.HISTORY,Catalog.RECOMMEND};
     private final LoginScreen screen;
     private final BiliBerry app;
     private final Account owner;
-    private int cursor;
+    private int cursor=4;
+    private final Font caption=Font.getDefault().derive(Font.PLAIN,17);
     private FeedTask stats,photo;
     private Catalog data;
     private String note="";
@@ -48,9 +50,12 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         note=error==null?"":"统计暂不可用";invalidate();
     }
     static void avatar(BerryField view,Graphics g,Account user,Bitmap face,int x,int y){
+        avatar(view,g,user.name,face,x,y);
+    }
+    static void avatar(BerryField view,Graphics g,String name,Bitmap face,int x,int y){
         if(face!=null){g.drawBitmap(x,y,40,40,face,0,0);return;}
         g.setColor(Pink.FOCUS);g.fillRoundRect(x,y,40,40,40,40);
-        String s=user.name;
+        String s=name;
         if(s.length()==0 || s.charAt(0)>=0xd800 && s.charAt(0)<=0xdfff)s="B";
         s=s.substring(0,1);
         view.text(g,s,x+(40-view.key.getAdvance(s))/2,y+6,33,view.key,Pink.WINE);
@@ -63,10 +68,16 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         if(index<0)return false;
         cursor=index;choose();return true;
     }
-    private void move(int step){cursor=Math.max(0,Math.min(5,cursor+step));invalidate();}
-    private void choose(){if(cursor==5)screen.logout();else screen.go(TAB[cursor]);}
+    private void move(int step){cursor=Math.max(0,Math.min(LABEL.length-1,cursor+step));invalidate();}
+    private void choose(){
+        if(owner!=app.account){screen.onClose();return;}
+        if(cursor==TAB.length)screen.logout();else screen.go(TAB[cursor]);
+    }
     protected boolean navigationMovement(int dx,int dy,int st,int time){
-        if(dy!=0)move(dy>0?2:-2);else if(dx!=0)move(dx>0?1:-1);
+        if(dy>0 && cursor<4)move(4+cursor/2-cursor);
+        else if(dy<0 && cursor>=4 && cursor<6)move((cursor-4)*2-cursor);
+        else if(dy!=0 && cursor>=4 && (dy<0 || cursor<8))move(dy>0?2:-2);
+        else if(dx!=0)move(dx>0?1:-1);
         return true;
     }
     protected boolean navigationClick(int st,int time){choose();return true;}
@@ -76,10 +87,15 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         if(y<65)screen.onClose();
         else if(y>=237 && y<429 && (y-237)%64<55 && x>=20 && x<620 && (x-20)%305<295){
             cursor=2*((y-237)/64)+(x-20)/305;choose();
-        }else if(y>=160 && y<228)load();
+        }else if(y>=153 && y<223 && x>=20 && x<620){
+            cursor=(x-20)/150;choose();
+        }else if(y>=80 && y<153)load();
         return true;
     }
+    boolean valid(){return owner==app.account;}
+    boolean needsStats(){return data==null && stats==null;}
     protected void paint(Graphics g){
+        if(!valid()){head(g,"登录已失效");foot(g,"Back  返回首页");return;}
         int days=(int)Math.max(0L,(owner.created+Account.AGE-System.currentTimeMillis()+86399999L)/86400000L);
         head(g,owner.remembered?"个人主页   ·   剩余 "+days+" 天":"个人主页   ·   仅本次");
         card(g,20,80,600,143,Pink.WHITE,Pink.LINE);
@@ -88,16 +104,22 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         text(g,"UID "+owner.mid,95,123,316,small,Pink.SECOND);
         right(g,(owner.level.length()==0?"":"LV"+owner.level+"  ")+owner.member,596,93,key,Pink.WINE);
         right(g,owner.coins.length()==0?"":owner.coins+" 硬币",596,124,small,Pink.SECOND);
-        rect(g,38,156,560,1,Pink.LINE);
-        text(g,"关注  "+(data==null?"—":data.following),41,176,175,key,Pink.INK);
-        text(g,"粉丝  "+(data==null?"—":data.followers),232,176,181,key,Pink.INK);
-        text(g,note.length()>0?note:"动态  "+(data==null?"—":data.posts),428,176,175,key,Pink.INK);
-        for(int n=0;n<6;n++){
-            int x=20+n%2*305,y=237+n/2*64;
+        rect(g,38,153,560,1,Pink.LINE);
+        for(int n=0;n<4;n++){
+            int x=20+n*150;
+            if(n>0)rect(g,x,165,1,46,Pink.LINE);
+            if(cursor==n)card(g,x+4,157,142,62,Pink.FOCUS,Pink.MAIN);
+            String label=KEYS.substring(n,n+1).toUpperCase()+"  "+LABEL[n];
+            String value=n==3?"视频  ›":data==null?"—":n==0?data.following:n==1?data.followers:data.posts;
+            text(g,label,x+(150-caption.getAdvance(label))/2,163,136,caption,Pink.WINE);
+            text(g,value,x+Math.max(6,(150-key.getAdvance(value))/2),186,138,key,Pink.INK);
+        }
+        for(int n=4;n<LABEL.length;n++){
+            int x=20+n%2*305,y=237+(n-4)/2*64;
             card(g,x,y,295,55,cursor==n?Pink.FOCUS:Pink.WHITE,cursor==n?Pink.MAIN:Pink.LINE);
             text(g,KEYS.substring(n,n+1).toUpperCase(),x+20,y+14,37,key,Pink.WINE);
-            text(g,LABEL[n],x+66,y+14,215,key,n==5?Pink.WINE:Pink.INK);
+            text(g,LABEL[n],x+66,y+14,215,key,n==TAB.length?Pink.WINE:Pink.INK);
         }
-        foot(g,"J 下一个   K 上一个   回车 打开   R 刷新   Back 返回");
+        foot(g,(note.length()>0?note+"   ":"")+"J / K 选择   回车 打开   R 刷新   Back 返回");
     }
 }

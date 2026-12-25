@@ -114,7 +114,7 @@ def check(jad, cod):
         assert body.startswith(bytes.fromhex("dec0ffff"))
         assert int(desc['RIM-COD-Size'+suffix])==len(body)
         assert desc['RIM-COD-SHA1'+suffix].replace(' ','').lower()==hashlib.sha1(body).hexdigest()
-    for r in ('probe.mp4','NOTICES.txt'):
+    for r in ('wordmark.png','beta-id.txt','NOTICES.txt'):
         assert any((ROOT/'assets'/r).read_bytes() in b for b in parts.values())
     assert any((ROOT/'tests/api-checked.der').read_bytes() in b for b in parts.values())
     print('Checked',len(parts),'modules; resources, size, hashes and descriptor OK.')
@@ -130,11 +130,12 @@ if __name__=='__main__':
         jar=w/'unverified.jar'
         with zipfile.ZipFile(jar,'w',zipfile.ZIP_DEFLATED) as z:
             for f in sorted(cl.rglob('*.class')):z.write(f,f.relative_to(cl).as_posix())
-            for f in ['icon.png','probe.mp4','NOTICES.txt']:z.write(ROOT/'assets'/f,f)
+            for f in ['icon.png','wordmark.png','beta-id.txt','NOTICES.txt']:z.write(ROOT/'assets'/f,f)
             z.write(ROOT/'tests/api-checked.der','api.der')
         staged=w/(NAME+'.jar')
         call(HOME/'bin/java','-cp',PROGUARD,'proguard.ProGuard','-injars',jar.name,'-injars',dependency,'-outjars',staged.name,
-             '-libraryjars',API,'-microedition','-keep','class app.biliberry.** { *; }','-dontoptimize','-dontobfuscate','-dontnote',cwd=w)
+             '-libraryjars',API,'-microedition','-keep','class app.biliberry.** { *; }',
+             '-dontoptimize','-dontobfuscate','-dontnote',cwd=w)
         # Check the live request dependency set and keep the full registries off the phone.
         with zipfile.ZipFile(staged,'a',zipfile.ZIP_DEFLATED) as z:
             check_linkage(z)

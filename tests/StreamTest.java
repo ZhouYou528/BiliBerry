@@ -306,7 +306,21 @@ public final class StreamTest {
         }
         System.out.println("PASS / 100 retained streams release buffers and stop producers");
     }
+    static void sampleBytes(Path root)throws Exception{
+        byte[] source=Files.readAllBytes(root.resolve("../assets/probe.mp4"));
+        MediaBuffer stream=MediaBuffer.online(new Memory(source),source.length);
+        byte[] out=new byte[source.length];
+        try{
+            stream.prime();
+            for(int pos=0;pos<out.length;){
+                int n=stream.read(out,pos,Math.min(11,out.length-pos));ok(n>0);pos+=n;
+            }
+            ok(java.util.Arrays.equals(source,out));
+        }finally{stream.shutdown();}
+        System.out.println("PASS / stream preserves the entire MP4, including the track header");
+    }
     public static void main(String[] args)throws Exception{
+        sampleBytes(Paths.get(args[0]));
         metadata(Paths.get(args[0]));framing();textPace();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();lifetimes();
         System.out.println("PASS / "+count+" media checks, 400 seeks, bounded prefetch, restart, abort and origin policy");
     }

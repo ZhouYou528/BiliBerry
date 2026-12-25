@@ -13,6 +13,8 @@ final class VideoInfo {
     int responseBytes;
     long detailTLS;
     String aid="",description="",views="",likes="",replies="",favorites="";
+    String authorMid="";
+    int coinLimit=2;
     int index,partCount;
     boolean limited;
     private Part[] parts;
@@ -56,6 +58,7 @@ final class VideoInfo {
         VideoInfo v=new VideoInfo();
         v.id=id;v.title=title;v.owner=owner;v.picture=picture;v.aid=aid;v.code=code;
         v.description=description;v.views=views;v.likes=likes;v.replies=replies;v.favorites=favorites;
+        v.authorMid=authorMid;v.coinLimit=coinLimit;
         v.parts=parts;v.partCount=partCount;v.index=i;v.multipart=multipart;v.limited=limited;
         v.cid=parts[i].cid;v.seconds=parts[i].seconds;v.random=random;
         v.responseBytes=responseBytes;v.detailTLS=detailTLS;
@@ -429,6 +432,7 @@ final class Fields {
                 else if(play!=null)play.field(level,key,val);
                 else if(level==1 && "code".equals(key))video.code=val;
                 else if(level==2){
+                    if("copyright".equals(key) && "2".equals(val))video.coinLimit=1;
                     if("bvid".equals(key))video.id=val;
                     if("aid".equals(key)&&VideoInfo.digits(val) && val.length()<=20)video.aid=val;
                     if("cid".equals(key))video.cid=val;
@@ -437,6 +441,7 @@ final class Fields {
                     if("desc".equals(key) && !"null".equals(val))video.description=Item.plain(val);
                     if("pic".equals(key))video.picture=Item.picture(val);
                 }else if(level==3 && "name".equals(key))video.owner=val;
+                else if(level==3 && "mid".equals(key) && AuthData.id(val))video.authorMid=val;
                 else if(level==20 && VideoInfo.digits(val) && val.length()<=17){
                     if("view".equals(key))video.views=Catalog.views(val);
                     if("like".equals(key))video.likes=val;

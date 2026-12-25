@@ -26,7 +26,7 @@ final class PlayerMenu extends MainScreen {
     }
 
     private static final class Options extends BerryField {
-        private static final int TOP=173,ROW=63;
+        private static final int TOP=169,ROW=51;
         private final PlayerMenu menu;
         private final PlayerPrefs prefs;
         private int row=2;
@@ -62,7 +62,7 @@ final class PlayerMenu extends MainScreen {
             rect(g,33,90,4,58*prefs.height()/360,Pink.MAIN);
             int alpha=g.getGlobalAlpha();
             g.setGlobalAlpha(prefs.alpha());
-            text(g,"画面弹幕预览",55,116-size/2,304,sample,Pink.WHITE);
+            text(g,"画面弹幕预览",55,116-size/2,304,sample,prefs.color(0xFF91B5));
             g.setGlobalAlpha(alpha);
             right(g,"播放时按 P 切换位置",600,107,small,0xCCCCDD);
             card(g,16,TOP,608,ROW*(PlayerPrefs.NAMES.length-2),Pink.WHITE,Pink.LINE);
@@ -70,14 +70,14 @@ final class PlayerMenu extends MainScreen {
                 int y=TOP+ROW*(i-2);
                 if(i==row){
                     g.setColor(Pink.FOCUS);g.fillRoundRect(20,y+2,600,ROW-4,16,16);
-                    rect(g,20,y+14,4,30,Pink.MAIN);
+                    rect(g,20,y+11,4,29,Pink.MAIN);
                 }else if(i>2 && i-1!=row)rect(g,38,y,560,1,Pink.LINE);
-                text(g,PlayerPrefs.NAMES[i],42,y+15,158,key,i==row?Pink.WINE:Pink.INK);
-                text(g,"‹",368,y+11,32,med,Pink.WINE);
+                text(g,PlayerPrefs.NAMES[i],42,y+10,158,key,i==row?Pink.WINE:Pink.INK);
+                text(g,"‹",368,y+8,32,med,Pink.WINE);
                 String value=prefs.label(i);
                 int x=487-small.getAdvance(value)/2;
-                text(g,value,x,y+17,580-x,small,i==row?Pink.WINE:Pink.INK);
-                text(g,"›",589,y+11,22,med,Pink.WINE);
+                text(g,value,x,y+12,580-x,small,i==row?Pink.WINE:Pink.INK);
+                text(g,"›",589,y+8,22,med,Pink.WINE);
             }
             foot(g,"J / K 选择    B / N 调节    中键 切换    M / Back 完成");
         }

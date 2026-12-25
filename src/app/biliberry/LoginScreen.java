@@ -21,6 +21,7 @@ final class LoginScreen extends MainScreen {
     void resumeProfile(){if(!closed && !app.background && profile!=null)profile.load();}
     void go(int mode){
         if(closed || app.account==null)return;
+        if(Catalog.profile(mode)){stop();app.browse(mode,"");return;}
         onClose();app.showTab(mode);
     }
     void start(){
@@ -74,6 +75,10 @@ final class LoginScreen extends MainScreen {
         });
     }
     public boolean onClose(){closed=true;stop();app.popScreen(this);return true;}
+    protected void onExposed(){
+        super.onExposed();
+        if(profile!=null && profile.needsStats())resumeProfile();
+    }
     protected void onUndisplay(){stop();super.onUndisplay();}
     protected void makeMenu(Menu m,int n){super.makeMenu(m,n);Pink.menu(m);}
     void logout(){
@@ -81,6 +86,7 @@ final class LoginScreen extends MainScreen {
         closed=true;stop();app.switchAccount(null);app.popScreen(this);
     }
     protected boolean keyChar(char c,int flags,int time){
+        if(profile!=null && !profile.valid())return onClose();
         if(app.account!=null && (c=='x'||c=='X')){logout();return true;}
         if(profile!=null && profile.press(Character.toLowerCase(c)))return true;
         if(panel!=null && (c=='k'||c=='K')){toggle();return true;}

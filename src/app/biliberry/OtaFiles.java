@@ -15,7 +15,7 @@ final class OtaFiles {
     }
     OtaFiles(Ota info)throws IOException{
         update=info;
-        String dir="BiliBerry-"+info.version+"/";
+        String dir=(info.beta?"BiliBerry-Beta-":"BiliBerry-")+info.version+"/";
         for(int i=0;i<ROOTS.length;i++){
             String path="file:///"+ROOTS[i]+dir;
             try{

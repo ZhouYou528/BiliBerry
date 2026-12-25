@@ -10,11 +10,16 @@ def compile_test(folder, javac, api, root, call):
         'javax.microedition.rms.RecordStore':RMS,
         'app.biliberry.Pink':'final class Pink { static final int FOCUS=0xFFDFE9; static void menu(Object m){} }',
         "javax.microedition.media.MediaException":"public class MediaException extends Exception {}",
-        'net.rim.device.api.system.Display':'public class Display { public static int getWidth(){return 640;} }',
+        'net.rim.device.api.system.Display':'''public class Display {
+            public static int getWidth(){return 640;}
+            public static int getHeight(){return 480;}
+        }''',
         'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32; public static int key(int c){return c;} }',
         'net.rim.device.api.ui.Field':'''public class Field {
             public static final long NON_FOCUSABLE=0;
             private int width,height;
+            public int left,top;
+            protected void updateLayout(){}
             public Field(){} public Field(long flags){}
             public int redraws,rows;
             protected void invalidate(int x,int y,int w,int h){
@@ -29,7 +34,12 @@ def compile_test(folder, javac, api, root, call):
         'net.rim.device.api.ui.Manager':'''public class Manager extends Field {
             public static final long NO_VERTICAL_SCROLL=1,NO_HORIZONTAL_SCROLL=2;
             public java.util.ArrayList<Field> children=new java.util.ArrayList<Field>();
-            public void add(Field f,int x,int y){if(x!=0||y!=0)throw new AssertionError();children.add(f);}
+            public void add(Field f,int x,int y){children.add(f);setPosChild(f,x,y);}
+            public void setPosChild(Field f,int x,int y){
+                if(x<0 || y<0 || !children.contains(f))throw new AssertionError();
+                f.left=x;f.top=y;
+            }
+            protected void sublayout(int w,int h){}
             public void delete(Field f){if(!children.remove(f))throw new AssertionError();}
 
         }''',
@@ -44,9 +54,9 @@ def compile_test(folder, javac, api, root, call):
             public int getEvent(){return CLICK;} public int getX(int i){return x;} public int getY(int i){return y;}
         }''',
         'net.rim.device.api.ui.Graphics':'''public class Graphics {
-            public int alpha=255,draws,x,y,opacity;
+            public int alpha=255,draws,x,y,opacity,color,shadow;
             public int getGlobalAlpha(){return alpha;} public void setGlobalAlpha(int v){alpha=v;}
-            public void setColor(int c){} public void setFont(Font f){} public void fillRoundRect(int... p){} public void fillRect(int... p){}
+            public void setColor(int c){shadow=color;color=c;} public void setFont(Font f){} public void fillRoundRect(int... p){} public void fillRect(int x,int y,int width,int height){}
             public int drawText(String t,int x,int y,int style,int w){
                 this.x=x;this.y=y;opacity=alpha;draws++;return 1;
             }
@@ -54,7 +64,7 @@ def compile_test(folder, javac, api, root, call):
         'app.biliberry.BerryField':'''import net.rim.device.api.ui.*;
         class BerryField extends Field {
             Font key=Font.getDefault();
-            protected void setExtent(int w,int h){} void invalidate(){}
+            void invalidate(){}
             void text(Object... a){} void right(Object... a){} void rect(Object... a){}
             protected boolean touchEvent(TouchEvent e){return false;}
         }''',
@@ -90,6 +100,7 @@ def compile_test(folder, javac, api, root, call):
             public boolean onMenu(int instance){return false;}
             public void invalidate(int x,int y,int w,int h){}
             protected void paint(net.rim.device.api.ui.Graphics g){}
+            protected boolean touchEvent(net.rim.device.api.ui.TouchEvent e){return false;}
             public MainScreen(long flags){} protected void makeMenu(net.rim.device.api.ui.component.Menu m,int i){}
             public void setStatus(net.rim.device.api.ui.Field f){labels++;bar=f;}
             public void add(net.rim.device.api.ui.Field f){videos++;}
@@ -173,24 +184,25 @@ def compile_test(folder, javac, api, root, call):
 RMS='''public class RecordStore {
     public static boolean deny;
     public static final int AUTHMODE_PRIVATE=0;
-    public static byte[] data,watchData,viewData,loginData,loginKey,playerData;
+    public static byte[] data,watchData,viewData,loginData,loginKey,playerData,betaData;
     public static String[] listRecordStores(){
         if(deny)throw new SecurityException();
         return watchData==null?new String[]{"other"}:new String[]{"other","BiliBerryWatch"};
     }
     public static void deleteRecordStore(String id){
         if(deny)throw new SecurityException();
+        if("BiliBerryBeta".equals(id)){betaData=null;return;}
         if("BiliBerryLogin".equals(id)){loginData=null;return;}
         if("BiliBerryLoginKey".equals(id)){loginKey=null;return;}
         if(!"BiliBerryWatch".equals(id))throw new AssertionError();
         watchData=null;
     }
-    private boolean watch,layout,login,key,player;
-    private byte[] current(){return player?playerData:login?loginData:key?loginKey:layout?viewData:watch?watchData:data;}
+    private boolean watch,layout,login,key,player,beta;
+    private byte[] current(){return beta?betaData:player?playerData:login?loginData:key?loginKey:layout?viewData:watch?watchData:data;}
     public static RecordStore openRecordStore(String id,boolean create) {
         if(deny)throw new SecurityException("blocked");
         RecordStore s=new RecordStore();s.watch="BiliBerryWatch".equals(id);s.layout="BiliBerryView".equals(id);
-        s.login="BiliBerryLogin".equals(id);s.key="BiliBerryLoginKey".equals(id);s.player="BiliBerryPlayer".equals(id);return s;
+        s.login="BiliBerryLogin".equals(id);s.key="BiliBerryLoginKey".equals(id);s.player="BiliBerryPlayer".equals(id);s.beta="BiliBerryBeta".equals(id);return s;
     }
     public int getRecordSize(int id){return current().length;}
     public static RecordStore openRecordStore(String id,boolean create,int auth,boolean writable){
@@ -200,7 +212,7 @@ RMS='''public class RecordStore {
     public int getNumRecords(){return current()==null?0:1;}
     public byte[] getRecord(int id){if(id!=1)throw new AssertionError();return current().clone();}
     public int addRecord(byte[] b,int start,int n){if(current()!=null)throw new AssertionError();setRecord(1,b,start,n);return 1;}
-    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();byte[] copy=java.util.Arrays.copyOfRange(b,start,start+n);if(player)playerData=copy;else if(login)loginData=copy;else if(key)loginKey=copy;else if(layout)viewData=copy;else if(watch)watchData=copy;else data=copy;}
+    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();byte[] copy=java.util.Arrays.copyOfRange(b,start,start+n);if(beta)betaData=copy;else if(player)playerData=copy;else if(login)loginData=copy;else if(key)loginKey=copy;else if(layout)viewData=copy;else if(watch)watchData=copy;else data=copy;}
     public void closeRecordStore(){}
 }'''
 
