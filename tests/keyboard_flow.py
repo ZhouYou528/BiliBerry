@@ -24,8 +24,11 @@ def bindings(classes,ui):
     classes[ui+'Field']='''public class Field {
         public static final int USE_ALL_WIDTH=1,FOCUSABLE=2;
         public Field(){} public Field(int flags){}
-        public int getWidth(){return 640;} public int getHeight(){return 480;}
-        protected void setExtent(int w,int h){} protected void invalidate(){}
+        private int width=640,height=480;
+        protected void layout(int w,int h){setExtent(w,Math.min(50,h));}
+        public int getWidth(){return width;} public int getHeight(){return height;}
+        protected void setExtent(int w,int h){width=w;height=h;} protected void invalidate(){}
+        protected void updateLayout(){}
         private static Field focus;
         public void setFocus(){
             if(focus!=null)focus.onUnfocus();
@@ -67,10 +70,13 @@ def bindings(classes,ui):
             if(missing)return null;
             try(java.io.InputStream in=Bitmap.class.getResourceAsStream("/"+name)){
                 java.awt.image.BufferedImage img=javax.imageio.ImageIO.read(in);
-                return new Bitmap(img.getWidth(),img.getHeight());
+                Bitmap b=new Bitmap(img.getWidth(),img.getHeight());
+                img.getRGB(0,0,b.width,b.height,b.pixels,0,b.width);
+                return b;
             }catch(java.io.IOException e){throw new AssertionError(e);}
         }
         public int getWidth(){return width;} public int getHeight(){return height;}
+        public int pixel(int x,int y){return pixels[y*width+x]&0xFFFFFF;}
         public Bitmap(int w,int h){width=w;height=h;pixels=new int[w*h];} public void scaleInto(Bitmap b,int f){}
     }'''
     content='javax.microedition.content.'

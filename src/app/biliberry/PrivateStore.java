@@ -3,7 +3,7 @@ package app.biliberry;
 import java.io.*;
 import javax.microedition.rms.RecordStore;
 import javax.microedition.rms.RecordStoreNotFoundException;
-import bbl21.bc.crypto.engines.AESEngine;
+import bbl21.bc.engines.AESEngine;
 import bbl21.bc.crypto.modes.GCMBlockCipher;
 import bbl21.bc.crypto.params.AEADParameters;
 import bbl21.bc.crypto.params.KeyParameter;
@@ -23,11 +23,12 @@ final class PrivateStore {
             else store.setRecord(1,b,0,b.length);
         }finally{close(store);}
     }
-    static byte[] read(String name)throws Exception{
+    static byte[] read(String name)throws Exception{return read(name,1300);}
+    static byte[] read(String name,int limit)throws Exception{
         RecordStore store=RecordStore.openRecordStore(name,false);
         try{
             if(store.getNumRecords()==0)return null;
-            if(store.getNumRecords()!=1 || store.getRecordSize(1)>1300)throw new IOException();
+            if(store.getNumRecords()!=1 || store.getRecordSize(1)>limit)throw new IOException();
             return store.getRecord(1);
         }finally{close(store);}
     }

@@ -14,17 +14,19 @@ final class Home extends MainScreen {
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
         this.app=app;panel=new FeedPanel(app,this,scope,aid);add(panel);
     }
+    FeedLayout layout(){return panel.layout;}
     void start(){launched=true;panel.resume();}
     void pauseFeed(){panel.suspend();}
     void historySaved(){panel.historySaved();}
     Catalog catalog(){return panel.catalog();}
     boolean profileActive(){return panel.profileActive();}
+    boolean publicList(){return panel.publicList();}
     void offer(String version){panel.offer(version);}
     void resetFeed(){panel.resetFeed();}
     void loginStorageWarning(){panel.accountNotice("登录存储不可用，请检查权限");}
     void loginReady(boolean success,boolean invalid){panel.loginReady(success,invalid);}
     void tab(int mode){panel.tab(mode);}
-    void results(String query){panel.suspend();panel.request(Catalog.SEARCH,query,1);}
+    void results(String query){panel.suspend();panel.search(query);}
     void setResult(int mode,String state,String detail){panel.message(state+"   "+detail);}
     protected void onObscured(){super.onObscured();if(launched)pauseFeed();}
     protected void onExposed(){super.onExposed();if(launched)panel.resume();}
@@ -40,10 +42,14 @@ final class Home extends MainScreen {
         if(c==' '){panel.next(1);return true;}
         if(k=='p'){panel.next(-1);return true;}
         if(k=='r'){panel.retry();return true;}
+        if(panel.communityKey(k) || panel.discoveryKey(k))return true;
         if(panel.child){
             if(k=='t'){panel.thread();return true;}
             if(k=='w'||k=='a'||k=='x'){panel.action(k);return true;}
         }else{
+            if(k=='z'){app.settings((char)0);return true;}
+            if(k=='x' && panel.mode()!=Catalog.LATER){app.downloads(null);return true;}
+            if(k=='e'){app.browse(Catalog.EXPLORE,"");return true;}
             if(k=='o'){panel.tab(Catalog.LATER);return true;}
             if(k=='x' && panel.removeLater())return true;
             if(k=='u'){app.updates();return true;}

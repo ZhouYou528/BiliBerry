@@ -54,7 +54,7 @@ final class ProfilePanel extends BerryField implements FeedTarget {
     }
     static void avatar(BerryField view,Graphics g,String name,Bitmap face,int x,int y){
         if(face!=null){g.drawBitmap(x,y,40,40,face,0,0);return;}
-        g.setColor(Pink.FOCUS);g.fillRoundRect(x,y,40,40,40,40);
+        g.setColor(Pink.tone(Pink.FOCUS));g.fillRoundRect(x,y,40,40,40,40);
         String s=name;
         if(s.length()==0 || s.charAt(0)>=0xd800 && s.charAt(0)<=0xdfff)s="B";
         s=s.substring(0,1);
@@ -100,7 +100,7 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         head(g,owner.remembered?"个人主页   ·   剩余 "+days+" 天":"个人主页   ·   仅本次");
         card(g,20,80,600,143,Pink.WHITE,Pink.LINE);
         avatar(this,g,owner,app.avatar,39,98);
-        text(g,owner.name,94,89,338,med,Pink.INK);
+        rawText(g,owner.name,94,89,338,med,Pink.INK);
         text(g,"UID "+owner.mid,95,123,316,small,Pink.SECOND);
         right(g,(owner.level.length()==0?"":"LV"+owner.level+"  ")+owner.member,596,93,key,Pink.WINE);
         right(g,owner.coins.length()==0?"":owner.coins+" 硬币",596,124,small,Pink.SECOND);

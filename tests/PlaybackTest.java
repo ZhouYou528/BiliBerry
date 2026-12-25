@@ -152,6 +152,33 @@ public final class PlaybackTest implements InvocationHandler {
         view.onClose();expect("removePlayerListener");expect("close");playbackThread.join(3000);
         check(!playbackThread.isAlive() && events.isEmpty());
     }
+    private void enhancements()throws Exception{
+        RecordStore.playerData=new byte[]{0,1,2,2,1,1,4};
+        PlayerPrefs saved=new PlayerPrefs();
+        check(!saved.autoplay() && saved.onVideo() && saved.alpha()==204 && saved.toggleAuto());
+        check(new PlayerPrefs().autoplay() && saved.toggleAuto());
+        Playback view=playOnline();
+        check(view.stats().contains("640×360") && view.stats().contains("KiB/s"));
+        check(view.keyChar('i',0,0) && view.infoVisible() && view.keyChar('I',0,0) && !view.infoVisible());
+        check(!view.backgroundAudio() && view.keyChar('b',0,0) && view.backgroundAudio());
+        expect("setVisible");check(!view.animating());view.foreground();expect("setVisible");
+        check(view.animating() && view.keyChar('B',0,0) && !view.listening());
+        check(view.keyRepeat('l',0));expect("seek:20000000");
+        check(view.keyRepeat('l',0) && view.keyRepeat('j',0));expect("seek:0");
+        check(!view.keyChar('v',0,0) && !view.keyChar('V',0,0) && !view.keyRepeat('v',0));
+        check(view.stats().endsWith(" KiB"));
+        check(Preferences.bind(1,'v') && view.keyChar('V',0,0));expect("seek:10000000");
+        Preferences.reset();
+        check(view.keyChar('s',0,0) && view.keyChar('s',0,0) && view.subtitleState().equals("关闭"));
+        check(view.keyChar('a',0,0) && new PlayerPrefs().autoplay());
+        closeOnline(view);
+        view=playOnline();check(view.keyChar('b',0,0) && view.backgroundAudio());expect("setVisible");
+        listener.playerUpdate(engine,PlayerListener.END_OF_MEDIA,null);
+        expect("removePlayerListener");expect("close");playbackThread.join(3000);
+        check(!playbackThread.isAlive() && !view.naturalEnd());
+        RecordStore.playerData=null;
+        System.out.println("PASS / unbound V, custom V seek, playback info, menu shortcuts, held seek, audio mode and settings migration");
+    }
     private void fullscreen()throws Exception{
         for(int width:new int[]{640,480}){
             sourceWidth=width;sourceHeight=360;
@@ -213,6 +240,10 @@ public final class PlaybackTest implements InvocationHandler {
         }
         check(bar.key('P') && bar.key('D'));
         closeOnline(view);
+        view=playOnline();check(view.keyChar('b',0,0) && view.backgroundAudio());expect("setVisible");
+        listener.playerUpdate(engine,PlayerListener.END_OF_MEDIA,null);
+        expect("removePlayerListener");expect("close");playbackThread.join(3000);
+        check(!playbackThread.isAlive() && !view.naturalEnd());
         RecordStore.playerData=null;FeedTask.last=null;
         System.out.println("PASS / vertical video, centered native field, aligned comments, repeated F, tap and Back");
     }
@@ -266,6 +297,65 @@ public final class PlaybackTest implements InvocationHandler {
         }
         FeedTask.last=null;
         System.out.println("PASS / preview before any spare bytes, partial refill, no duplicate and no wrong segment");
+    }
+    private static void captionPaint()throws Exception{
+        String data="{\"body\":[{\"from\":1,\"to\":2,\"content\":\"第一句\"},"+
+            "{\"from\":3,\"to\":4,\"content\":\"第二句\"}]}";
+        String response="HTTP/1.1 200 OK\r\nContent-Length: "+data.getBytes("UTF-8").length+"\r\n\r\n"+data;
+        CaptionTrack track=new CaptionTrack();
+        track.read(new java.io.ByteArrayInputStream(response.getBytes("UTF-8")),false);
+        VideoInfo v=new VideoInfo();v.seconds="60";v.cid="99";v.title="fixture";
+        for(int i=0;i<2;i++){
+            BiliBerry app=new BiliBerry();Playback view=new Playback(app,2,false,v);
+            PlayerBar bar=new PlayerBar(app,view,v);
+            VideoSurface surface=new VideoSurface(new Field(),bar);
+            java.lang.reflect.Field f=Playback.class.getDeclaredField("surface");
+            f.setAccessible(true);f.set(view,surface);
+            f=PlayerBar.class.getDeclaredField("subtitles");f.setAccessible(true);f.set(bar,track);
+            ComponentCanvas.fail=i==1;
+            try{bar.apply();}finally{ComponentCanvas.fail=false;}
+            check(surface.children.size()==(i==0?2:1));
+            long[] positions={1000,2000,3500,1200};
+            for(int j=0;j<positions.length;j++){
+                Graphics g=new Graphics();
+                bar.tick(positions[j],100,j==3);
+                if(i==0)bar.overlay(g);else bar.paint(g);
+                check(g.alpha==255 && g.labels.contains("第一句")== (j==0 || j==3));
+                check(g.labels.contains("第二句")== (j==2));
+            }
+            bar.toggleSubtitles();check(!bar.moving() && surface.children.size()==1);
+            bar.close();
+        }
+        System.out.println("PASS / timed subtitle overlay and footer fallback, gaps, forward and backward seeks, release");
+    }
+    private static void hotComments()throws Exception{
+        RecordStore.playerData=null;FeedTask.last=null;
+        VideoInfo video=new VideoInfo();video.seconds="1033";video.cid="99";video.aid="77";video.title="sample";
+        BiliBerry app=new BiliBerry();Playback view=new Playback(app,2,false,video);
+        java.lang.reflect.Field budget=Playback.class.getDeclaredField("textBudget");
+        budget.setAccessible(true);budget.setInt(view,MediaBuffer.WAIT);
+        PlayerBar bar=new PlayerBar(app,view,video);
+        bar.toggleComments();bar.tick(1000,50,false);check(bar.commenting() && FeedTask.last==null);
+        budget.setInt(view,MediaBuffer.START);bar.tick(2000,100,false);
+        FeedTask first=FeedTask.last;
+        check(first.page.duringPlayback && first.page.mode==Catalog.COMMENTS && first.page.query.equals("77"));
+        budget.setInt(view,MediaBuffer.WAIT);bar.tick(2150,50,false);check(first.cancelled);
+        budget.setInt(view,MediaBuffer.START);bar.tick(2300,100,false);
+        FeedTask next=FeedTask.last;check(next!=first);first.finish("stale",0);
+        next.page.parse("{\"code\":0,\"data\":{\"replies\":[{\"content\":{\"message\":\"甲\"}},{\"content\":{\"message\":\"乙0123456789abcdefghijklmn长评结尾\"}}]}}");
+        next.owner.finish(next,next.page,false,null);
+        net.rim.device.api.ui.Graphics g=new net.rim.device.api.ui.Graphics();
+        bar.paint(g);check(g.labels.toString().contains("甲"));
+        g.labels.clear();check(bar.key('W'));bar.paint(g);check(g.labels.toString().contains("乙"));
+        g.labels.clear();check(bar.key('Q'));bar.paint(g);check(g.labels.toString().contains("甲"));
+        for(int i=0;i<3 && !g.labels.toString().contains("长评结尾");i++){
+            g.labels.clear();check(bar.key('Q'));bar.paint(g);
+        }
+        check(g.labels.toString().contains("长评结尾"));
+        bar.suspend();check(!bar.commenting());
+        bar.toggleComments();bar.tick(2500,100,false);bar.close();check(FeedTask.last.cancelled);
+        FeedTask.last=null;
+        System.out.println("PASS / on-demand hot comments, media priority, paging, stale response and lifecycle cancellation");
     }
     private static void controls()throws Exception{
         check(PlayerBar.at(0,60)==0 && PlayerBar.at(640,60)==60 && PlayerBar.at(320,60)==30);
@@ -451,6 +541,24 @@ public final class PlaybackTest implements InvocationHandler {
         check(("42/812/"+(finish?-1:18)).equals(FeedSocket.sent.poll()) && FeedSocket.sent.isEmpty());
         check(!t.isAlive() && RecordStore.watchData==null && MediaConnection.cancelled);
     }
+    private void local(String base)throws Exception{
+        supported=true;
+        engine=(Player)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Player.class},this);
+        Manager.player=engine;
+        VideoInfo v=new VideoInfo();v.cid="812";v.seconds="317";v.localPath=base+"BiliBerry/BB100.mp4";
+        BiliBerry app=new BiliBerry();app.account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
+        Playback view=new Playback(app,2,false,v);
+        Thread t=new Thread(view);t.setDaemon(true);t.start();
+        expect("realize");expect("control:VideoControl");expect("prefetch");
+        expect("display:"+VideoControl.USE_GUI_PRIMITIVE);expect("setDisplaySize");expect("setVisible");expect("start");
+        check(Manager.mode==3);
+        view.keyChar(' ',0,0);expect("stop");
+        Preferences.bind(1,'r');view.keyChar('r',0,0);expect("seek:10000000");Preferences.reset();
+        view.keyChar(' ',0,0);expect("start");view.cancel();
+        expect("removePlayerListener");expect("close");t.join(3000);waitWriter(app);
+        check(!t.isAlive() && FeedSocket.sent.isEmpty());
+        System.out.println("PASS / offline MMAPI file route, pause, remapped seek, resume, stop without cloud history");
+    }
     public static void main(String[] args) throws Exception {
         for(int m=0;m<2;m++) {
             for (int n=0;n<2;n++) {
@@ -463,10 +571,12 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
+        new PlaybackTest().enhancements();
         new PlaybackTest().fullscreen();
         new PlaybackTest().verticalFullscreen();
-        clockSteps();earlyText();controls();history();
-        new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);
+        clockSteps();earlyText();captionPaint();hotComments();controls();history();
+        new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);new PlaybackTest().local("file:///SDCard/");
+        new PlaybackTest().local("file:///store/home/user/");
         System.out.println("PASS / playback scenarios and repeated pauses / resume, seek, denied seek, completion and cancel");
     }
 }

@@ -78,6 +78,12 @@ if '--account' in sys.argv:
 if '--social' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LiveSocialTest')
+if '--community' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveCommunityTest')
+if '--discovery' in sys.argv:
+    with tempfile.TemporaryDirectory() as folder:
+        startup_test(Path(folder),HOME,jar,ROOT,call,'LiveDiscoveryTest')
 if '--profile' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:
         startup_test(Path(folder),HOME,jar,ROOT,call,'LiveProfileTest')

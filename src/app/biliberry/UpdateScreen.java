@@ -337,7 +337,7 @@ final class UpdatePanel extends BerryField {
         card(g,20,y,w-40,h,dual && focus?0xFFF0F5:Pink.WHITE,dual && focus?Pink.ACCENT:Pink.LINE);
         if(dual){
             int cy=y+top+14;
-            g.setColor(focus?Pink.WINE:0xB89DA9);
+            g.setColor(Pink.tone(focus?Pink.WINE:0xB89DA9));
             g.drawRoundRect(39,cy-10,20,20,20,20);
             if(focus)g.fillRoundRect(43,cy-6,13,13,13,13);
         }

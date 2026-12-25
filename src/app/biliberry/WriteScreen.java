@@ -1,124 +1,208 @@
 package app.biliberry;
 
+import net.rim.device.api.system.Display;
 import net.rim.device.api.ui.*;
 import net.rim.device.api.ui.component.*;
-import net.rim.device.api.ui.container.MainScreen;
+import net.rim.device.api.ui.container.*;
+import net.rim.device.api.ui.decor.Background;
 import net.rim.device.api.ui.decor.BackgroundFactory;
 
-/** Editing, preview and submission are distinct. Never resubmit after a transport error. */
-final class WriteScreen extends MainScreen implements Runnable {
+/** One foreground dialog per write. Only an explicit decision can start a request. */
+final class WriteScreen extends Screen implements Runnable {
+    private static final int[] SHADOW={3,5,7,10,14,18};
+    private int left,top;
     private final BiliBerry app;
     private final Change change;
     private final Account account;
     private final NetScreen detail;
+    private final ActionCard card;
     private EditField input;
-    private LabelField status,copy;
+    private VerticalFieldManager editor;
     private final FeedSocket wire=new FeedSocket(ApiTLS.HOST,false);
     private boolean preview,busy,finished,closed;
+    private long previewAt;
     WriteScreen(BiliBerry app,Change action){
-        super(Manager.NO_HORIZONTAL_SCROLL);
+        super(new VerticalFieldManager(Manager.NO_HORIZONTAL_SCROLL|Manager.NO_VERTICAL_SCROLL),Screen.DEFAULT_CLOSE);
         this.app=app;change=action;account=app.account;
         detail=app.getActiveScreen() instanceof NetScreen?(NetScreen)app.getActiveScreen():null;
-        getMainManager().setBackground(BackgroundFactory.createSolidBackground(Pink.BASE));
-        add(label(action.title(),26,Pink.MAIN));
-        add(label(account.name+"   ·   av"+action.aid,18,Pink.FOCUS));
-        add(label(action.name,21,Pink.BASE));
+        // PopupScreen adds its own heavy frame on OS 7. Keep the original page
+        // visible through a transparent Screen and draw just one shared surface.
+        setBackground(new Background(){
+            public boolean isTransparent(){return true;}
+            public void draw(Graphics g,XYRect bounds){drawSurface(g);}
+        });
+        card=new ActionCard(this,change,account.name);
         if(change.kind==Change.COMMENT){
-            input=new EditField("","",200,TextField.NO_NEWLINE|TextField.NO_LEARNING);
+            editor=new VerticalFieldManager(Manager.VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL){
+                protected void sublayout(int w,int h){super.sublayout(w,Math.min(h,173));}
+            };
+            LabelField title=new LabelField(action.name,Field.USE_ALL_WIDTH);
+            title.setFont(Font.getDefault().derive(Font.BOLD,23));
+            title.setPadding(16,22,12,22);
+            editor.add(title);
+            input=new EditField("","",200,TextField.NO_NEWLINE|TextField.NO_LEARNING){
+                protected boolean keyChar(char k,int flags,int time){
+                    if(k==10 || k==13){review();return true;}
+                    return super.keyChar(k,flags,time);
+                }
+                protected boolean navigationClick(int status,int time){review();return true;}
+            };
             input.setFont(Font.getDefault().derive(Font.PLAIN,21));
-            input.setBackground(BackgroundFactory.createSolidBackground(Pink.WHITE));
-            input.setPadding(12,22,12,22);add(input);
+            input.setBackground(BackgroundFactory.createSolidBackground(Pink.BASE));
+            input.setPadding(12,14,12,14);input.setMargin(0,22,0,22);
+            editor.add(input);add(editor);
         }
-        if(change.kind==Change.COIN)add(label("将扣除 1 枚硬币，确认后无法撤回。",22,Pink.WHITE));
-        status=new LabelField(input==null?"回车  核对操作      Back  取消":"回车  预览    最多 200 字    Back  取消",Field.USE_ALL_WIDTH){
-            protected boolean touchEvent(TouchEvent event){
-                if(event.getEvent()!=TouchEvent.CLICK)return super.touchEvent(event);
-                return tap(event.getX(1));
+        add(card);
+    }
+    protected void sublayout(int w,int h){
+        w=Math.min(w,Display.getWidth());h=Math.min(h,Display.getHeight());
+        setPosition(0,0);setExtent(w,h);
+        layoutDelegate(Math.max(1,Math.min(ActionCard.WIDTH,w-40)),Math.max(1,h-48));
+        left=(w-getDelegate().getWidth())/2;
+        top=(h-getDelegate().getHeight())/2;
+        setPositionDelegate(left,top);
+    }
+    private void drawSurface(Graphics g){
+        int w=getDelegate().getWidth(),h=getDelegate().getHeight();
+        int alpha=g.getGlobalAlpha(),color=g.getColor();
+        try{
+            g.setColor(0x211627);
+            g.setGlobalAlpha(alpha*94/255);
+            g.fillRect(0,0,getWidth(),getHeight());
+            // A soft falloff below the sheet without bitmaps or a blur pass.
+            g.setColor(0x190D1C);
+            for(int i=0;i<SHADOW.length;i++){
+                int d=16-3*i,arc=36+d*2;
+                g.setGlobalAlpha(alpha*SHADOW[i]/255);
+                g.fillRoundRect(left-d,top-d+4+d/4,w+d*2,h+d*2,arc,arc);
             }
-        };
-        status.setFont(Font.getDefault().derive(Font.BOLD,18));
-        status.setPadding(14,20,14,20);
-        status.setBackground(BackgroundFactory.createSolidBackground(Pink.FOCUS));
-        setStatus(status);
+            g.setGlobalAlpha(alpha);
+            g.setColor(Pink.tone(Pink.WHITE));
+            g.fillRoundRect(left,top,w,h,36,36);
+        }finally{g.setGlobalAlpha(alpha);g.setColor(color);}
     }
-    private LabelField label(String text,int size,int color){
-        LabelField field=new LabelField(text,Field.USE_ALL_WIDTH);
-        field.setFont(Font.getDefault().derive(Font.PLAIN,size));
-        field.setPadding(11,20,11,20);
-        field.setBackground(BackgroundFactory.createSolidBackground(color));return field;
+    public boolean onMenu(int instance){return true;}
+    protected boolean keyRepeat(int code,int time){
+        return input!=null && !preview && !finished?super.keyRepeat(code,time):true;
     }
-    // Put review and final confirmation on opposite sides to guard against a double tap.
-    boolean tap(int x){
-        if(closed || busy)return true;
-        if(finished)return onClose();
-        if(!preview && x<250)return keyChar((char)13,0,0);
-        if(preview && x>=320)return keyChar('y',0,0);
-        return true;
+    private boolean active(){
+        return !closed && !busy && !finished && !app.background && app.getActiveScreen()==this;
     }
-    protected void makeMenu(Menu menu,int instance){Pink.menu(menu);}
-    protected boolean onSavePrompt(){return true;}
+    private void review(){
+        if(!active() || preview)return;
+        if(!change.prepare(input==null?"":input.getText())){card.empty();return;}
+        preview=true;
+        if(input!=null){previewAt=System.currentTimeMillis();delete(editor);}
+        card.review();
+        card.setFocus();
+    }
+    void touchButton(boolean confirm){
+        // A double tap on Preview must not also post a comment as the dialog reflows.
+        if(confirm && input!=null && preview && System.currentTimeMillis()-previewAt<400)return;
+        choose(confirm);
+    }
+    private void choose(boolean confirm){
+        if(closed || busy || app.background || app.getActiveScreen()!=this)return;
+        if(finished || !confirm){onClose();return;}
+        boolean editing=input!=null && !preview;
+        if(!preview)review();
+        if(!editing && preview)submit();
+    }
+    private void submit(){
+        if(!preview || !active())return;
+        if(account==null || account!=app.account || account.expired()){
+            finished=true;card.end(false,"账号已变更，请重新核对",null);return;
+        }
+        busy=true;card.sending();
+        try{new Thread(this).start();}catch(Throwable e){done("启动失败，未提交",false,null);}
+    }
     protected boolean keyChar(char c,int flags,int time){
         if(busy || closed)return true;
         if(c==27)return onClose();
-        if(finished)return super.keyChar(c,flags,time);
-        if(!preview && (c==10 || c==13)){
-            if(!change.prepare(input==null?"":input.getText())){status.setText("请先输入内容");return true;}
-            if(input!=null){delete(input);copy=label(change.preview(),20,Pink.WHITE);add(copy);}
-            preview=true;
-            status.setText("Back  "+(input==null?"取消":"修改")+"          点右侧或按 Y 确认"+change.title());
-            return true;
+        boolean enter=c==10 || c==13;
+        if(finished)return enter?onClose():true;
+        if(input!=null && !preview){
+            if(enter){review();return true;}
+            return super.keyChar(c,flags,time);
         }
-        if(preview){
-            if((c=='y'||c=='Y') && !app.background && app.getActiveScreen()==this && account==app.account){
-                busy=true;status.setText("提交中，请稍候…");
-                try{new Thread(this).start();}catch(Throwable e){done("启动失败",false);}
-            }
-            return true;
-        }
-        return super.keyChar(c,flags,time);
+        char k=Character.toLowerCase(c);
+        if(k=='b'||k=='n'){card.chooseSide(k=='n');return true;}
+        if(k=='j'||k=='k'||c==' '||k=='p'){card.scroll(k=='j'||c==' '?1:-1);return true;}
+        if(enter){activateButton();return true;}
+        // An opening Y (coin shortcut) or its repeats must never confirm the dialog.
+        if(k=='y' && card.primary())choose(true);
+        return true;
+    }
+    void activateButton(){
+        if(finished || card.cancelSelected()){onClose();return;}
+        if(!preview && !card.primary())review();
+        else choose(true);
     }
     public boolean onClose(){
-        if(busy)return true;
+        if(closed || busy)return true;
         if(!finished && preview && input!=null){
-            delete(copy);copy=null;add(input);input.setFocus();
-            preview=false;status.setText("回车  预览      Back  取消");return true;
+            preview=false;
+            card.edit();insert(editor,0);input.setFocus();return true;
         }
         closed=true;app.popScreen(this);return true;
     }
     void background(){
         if(busy)wire.cancel();
-        else if(!finished && preview){preview=false;finished=true;status.setText("已取消确认，按 Back 返回");}
+        else if(!finished && (preview || input==null)){
+            preview=false;finished=true;card.end(false,"已取消确认，未提交",null);
+        }
+    }
+    static String failure(Throwable error,boolean coin){
+        String code=error.getMessage();
+        if("API -101".equals(code)||"HTTP 401".equals(code))return "登录失效，请重新扫码";
+        if("LOGIN token".equals(code)||"API -111".equals(code))return "授权失效，请重新扫码";
+        if("LOGIN visitor".equals(code))return "未取得站点凭据，未提交";
+        if("API -403 verify".equals(code))return "需额外验证（-403）";
+        if("API -403".equals(code))return "操作被拒（-403）";
+        if("HTTP 403".equals(code))return "请求被拒 HTTP 403";
+        if("API -401 verify".equals(code))return "需额外验证（-401）";
+        if("API -401".equals(code))return coin?"投币被拒绝（-401）":"B 站未授权此操作（-401）";
+        if("partial".equals(code))return "有操作未完成，请核对状态，勿重复投币";
+        if("API -104".equals(code))return "硬币余额不足";
+        if("API 34002".equals(code))return "不能给自己的视频投币";
+        if("API 34003".equals(code))return "投币数量无效";
+        if("API 34004".equals(code))return "投币间隔过短，请稍后再试";
+        if("API 34005".equals(code))return "已达投币上限";
+        if(error instanceof java.io.IOException && code!=null && code.startsWith("API "))return "操作被拒绝  "+code;
+        return "结果未确认，请先核对账号记录，勿重复提交";
     }
     public void run(){
-        String result="已提交，返回列表查看";
         boolean accepted=false;
+        String result="";
+        byte[][] qr=null;
         try{
-            wire.beginChange(account,change);
-            accepted=true;
+            wire.beginChange(account,change);accepted=true;
         }catch(Throwable e){
+            boolean coin=change.spends();
+            result=failure(e,coin);
             String code=e.getMessage();
-            if("API -101".equals(code) || "HTTP 401".equals(code))result="登录失效，请重新扫码";
-            else if("LOGIN token".equals(code)||"API -111".equals(code))result="缺少有效授权，请重新扫码";
-            else if("API -104".equals(code))result="硬币余额不足";
-            else if("API 34005".equals(code))result="已达投币上限";
-            else if(e instanceof java.io.IOException && code!=null && code.startsWith("API "))result="操作被拒绝  "+code;
-            else result="结果未确认，请先核对账号记录，勿重复提交";
+            if(coin && ("API -401".equals(code) || "API -401 verify".equals(code) ||
+                "API -403".equals(code) || "API -403 verify".equals(code) || "HTTP 403".equals(code))){
+                // The QR only links to a public video. No login, confirmation or resubmission.
+                try{qr=LoginCode.encode(change.videoPage());}catch(Throwable unavailable){}
+            }
         }finally{wire.cancel();}
         final String message=result;
         final boolean confirmed=accepted;
-        app.invokeLater(new Runnable(){public void run(){done(message,confirmed);}});
+        final byte[][] pixels=qr;
+        app.invokeLater(new Runnable(){public void run(){done(message,confirmed,pixels);}});
     }
-    private void done(String message,boolean confirmed){
+    private void done(String message,boolean confirmed,byte[][] pixels){
         if(closed)return;
         busy=false;finished=true;
         if(message.equals("登录失效，请重新扫码") && app.account==account)app.switchAccount(null);
-        if(confirmed && app.account==account){
-            if(change.kind==Change.COIN)account.coins="";
+        if((confirmed || change.combined()) && app.account==account){
+            if(change.spends())account.coins="";
             app.saved();
         }
-        if(detail!=null && app.account==account && (change.kind==Change.LIKE || change.kind==Change.UNLIKE || change.kind==Change.COIN))
+        if(detail!=null && app.account==account && (change.kind==Change.LIKE || change.kind==Change.UNLIKE || change.spends()))
             detail.changed(account,change,confirmed);
-        status.setText(message+"    Back 返回");
-        LogBook.note("ACTION "+change.kind+" / "+message);
+        card.end(confirmed,message,pixels);
+        LogBook.note("ACTION "+change.kind+" "+change.title()+" / "+(confirmed?"已提交":message));
     }
 }

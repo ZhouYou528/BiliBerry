@@ -12,9 +12,36 @@ final class VideoInfo {
     String picture="",title="", owner="", cid="", id="", code="", seconds="";
     int responseBytes;
     long detailTLS;
+    String team="";
+    private String creditName="",role="";
+    private int credits;
+    void credit(String key,String val){
+        if(credits>=16 || val.length()==0 || "null".equals(val))return;
+        if(!"title".equals(key) && !"name".equals(key))return;
+        String s=Item.plain(val);
+        if(s.length()>32)s=s.substring(0,31)+"…";
+        if("name".equals(key))creditName=s;else role=s;
+    }
+    void finishCredit(){
+        if(creditName.length()>0){
+            team+=(credits++>0?"  ·  ":"")+(role.length()>0?role+" ":"")+creditName;
+        }
+        creditName=role="";
+    }
     String aid="",description="",views="",likes="",replies="",favorites="";
     String authorMid="";
     int coinLimit=2;
+    boolean downloadable;
+    String localPath;
+    Album album;
+    boolean hasAlbum(){return album!=null && album.count>1;}
+    int albumIndex(){return album==null?-1:album.index(id);}
+    int nextPart(){return multipart && index+1<partCount?index+1:-1;}
+    String nextEpisode(){
+        if(!hasAlbum() || limited)return "";
+        int i=albumIndex();
+        return i>=0 && i+1<album.count?album.ids[i+1]:"";
+    }
     int index,partCount;
     boolean limited;
     private Part[] parts;
@@ -57,9 +84,9 @@ final class VideoInfo {
         if(i==index)return this;
         VideoInfo v=new VideoInfo();
         v.id=id;v.title=title;v.owner=owner;v.picture=picture;v.aid=aid;v.code=code;
-        v.description=description;v.views=views;v.likes=likes;v.replies=replies;v.favorites=favorites;
-        v.authorMid=authorMid;v.coinLimit=coinLimit;
-        v.parts=parts;v.partCount=partCount;v.index=i;v.multipart=multipart;v.limited=limited;
+        v.team=team;v.description=description;v.views=views;v.likes=likes;v.replies=replies;v.favorites=favorites;
+        v.authorMid=authorMid;v.coinLimit=coinLimit;v.downloadable=downloadable;
+        v.album=album;v.parts=parts;v.partCount=partCount;v.index=i;v.multipart=multipart;v.limited=limited;
         v.cid=parts[i].cid;v.seconds=parts[i].seconds;v.random=random;
         v.responseBytes=responseBytes;v.detailTLS=detailTLS;
         return v;
@@ -125,7 +152,7 @@ final class VideoInfo {
         String get="GET /x/web-interface/view?bvid="+id+" HTTP/1.1\r\nHost: "+ApiTLS.HOST+
             "\r\nUser-Agent: BiliBerry/"+BiliBerry.VERSION+"\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n";
         out.write(get.getBytes("UTF-8"));out.flush();
-        // A single video can include a large unrelated ugc_season catalog.
+        // A single video can include a large ugc_season catalog.
         // Bound wire bytes separately from the small retained detail fields.
         Reply reply=new Reply(in,2*1024*1024);
         reply.openBody();
@@ -229,11 +256,7 @@ final class Reply extends InputStream {
             int end=cookie.indexOf(';');
             if(end<9 || end>135)continue;
             String value=cookie.substring(7,end);
-            boolean valid=true,domain=false;
-            for(int i=0;i<value.length();i++){
-                char ch=value.charAt(i);
-                if(!(ch>='0'&&ch<='9'||ch>='a'&&ch<='z'||ch>='A'&&ch<='Z'||ch=='_'||ch=='-'))valid=false;
-            }
+            boolean valid=AuthData.validVisitor(value),domain=false;
             while(end>=0){
                 int start=end+1;end=cookie.indexOf(';',start);
                 String attr=cookie.substring(start,end<0?cookie.length():end).trim().toLowerCase();
@@ -319,12 +342,47 @@ final class Reply extends InputStream {
 }
 
 /** Retain the requested fields and bounded part list. Keep numeric IDs as text. */
+final class Album {
+    // Keep only public BV numbers and short labels. Never retain the nested arc trees.
+    static final int LIMIT=128;
+    final String[] ids=new String[LIMIT],names=new String[LIMIT];
+    int count;
+    boolean limited;
+    private String bv,label;
+    void start(){bv=label="";}
+    void field(int level,String key,String value){
+        if("bvid".equals(key) && (level==34 || bv.length()==0)){
+            String id=VideoInfo.normalize(value);
+            if(id!=null)bv=id;
+        }
+        if("title".equals(key) && value.length()>0 && !"null".equals(value) && (level==34 || label.length()==0)){
+            int n=Math.min(80,value.length());
+            if(value.charAt(n-1)>=0xd800 && value.charAt(n-1)<=0xdbff)n--;
+            label=value.substring(0,n).replace('\n',' ').replace('\r',' ').trim();
+        }
+    }
+    int index(String id){
+        for(int i=0;i<count;i++)if(ids[i].equals(id))return i;
+        return -1;
+    }
+    void finish(){
+        if(bv.length()==0 || index(bv)>=0)return;
+        if(count>=LIMIT){limited=true;return;}
+        ids[count]=bv;names[count++]=label.length()>0?label:bv;
+    }
+}
+
 final class Fields {
     private final String text;
     private final VideoInfo video;
     private final PlayInfo play;
     private Catalog catalog;
     private AuthData auth;
+    private CaptionTrack captions;
+    private boolean listing;
+    Fields(InputStream in,CaptionTrack t,boolean list)throws IOException{
+        this(in,(VideoInfo)null);captions=t;listing=list;
+    }
     Fields(InputStream stream,AuthData data)throws IOException{
         this(stream,(VideoInfo)null);auth=data;
     }
@@ -394,13 +452,14 @@ final class Fields {
             }
             if(take){
                 if(play!=null && b.length()>=4096)throw new IOException("JSON limit");
-                if(b.length()<4096 && (play!=null || b.length()<(auth!=null?3072:catalog==null?512:1024)))b.append(c);
+                if(b.length()<4096 && (play!=null || b.length()<(auth!=null || captions!=null?3072:catalog==null?512:1024)))b.append(c);
             }
         }
     }
     private String value(int depth,int level,boolean take)throws IOException{
         if(depth>32)throw new IOException("JSON depth");
         char c=peek();
+        if(catalog!=null && catalog.filters!=null && (level==60 && c!='[' || level==61 && c!='{'))throw new IOException("JSON rules");
         if(c=='"')return string(take);
         if(c=='{'||c=='['){
             p++;
@@ -412,22 +471,37 @@ final class Fields {
                 if(c=='{'){key=string(level>0);expect(':');}
                 int nested=0;
                 if(level==1 && "data".equals(key))nested=2;
-                if(auth!=null){
+                if(captions!=null)nested=captions.child(level,key,listing);
+                else if(auth!=null){
+                    if(auth.actionReply && (level==1 || level==2) && "decisions".equals(key))nested=22;
                     if(level==2 && "wbi_img".equals(key))nested=3;
                     if(level==2 && "level_info".equals(key))nested=21;
                 }else if(catalog!=null)nested=catalog.child(level,key);
                 else if(video!=null){
+                    if(level==2 && "rights".equals(key))nested=38;
                     if(level==2 && "owner".equals(key))nested=3;
                     if(level==2 && "stat".equals(key))nested=20;
+                    if(level==2 && "staff".equals(key))nested=36;
+                    if(level==36 && c=='[')nested=37;
                     if(level==2 && "pages".equals(key))nested=4;
                     if(level==4){video.startPart();nested=5;}
+                    if(level==2 && "ugc_season".equals(key))nested=30;
+                    if(level==30 && "sections".equals(key))nested=31;
+                    if(level==31 && c=='[')nested=32;
+                    if(level==32 && "episodes".equals(key))nested=33;
+                    if(level==33 && c=='['){
+                        if(video.album==null)video.album=new Album();
+                        video.album.start();nested=34;
+                    }
+                    if(level==34 && "arc".equals(key))nested=35;
                 }else{
                     if(level==2 && "durl".equals(key))nested=6;
                     if(level==6)nested=7;
                     if(level==7 && "backup_url".equals(key))nested=8;
                 }
-                String val=value(depth+1,nested,level>0 && nested==0 && (auth!=null?auth.wants(level,key):catalog==null || catalog.wants(level,key)));
-                if(auth!=null)auth.field(level,key,val);
+                String val=value(depth+1,nested,level>0 && nested==0 && (captions!=null?captions.wants(level,key):auth!=null?auth.wants(level,key):catalog==null || catalog.wants(level,key)));
+                if(captions!=null)captions.field(level,key,val);
+                else if(auth!=null)auth.field(level,key,val);
                 else if(catalog!=null)catalog.field(level,key,val);
                 else if(play!=null)play.field(level,key,val);
                 else if(level==1 && "code".equals(key))video.code=val;
@@ -440,7 +514,8 @@ final class Fields {
                     if("title".equals(key))video.title=val;
                     if("desc".equals(key) && !"null".equals(val))video.description=Item.plain(val);
                     if("pic".equals(key))video.picture=Item.picture(val);
-                }else if(level==3 && "name".equals(key))video.owner=val;
+                }else if(level==38 && "download".equals(key))video.downloadable="1".equals(val);
+                else if(level==3 && "name".equals(key))video.owner=val;
                 else if(level==3 && "mid".equals(key) && AuthData.id(val))video.authorMid=val;
                 else if(level==20 && VideoInfo.digits(val) && val.length()<=17){
                     if("view".equals(key))video.views=Catalog.views(val);
@@ -448,6 +523,10 @@ final class Fields {
                     if("reply".equals(key))video.replies=val;
                     if("favorite".equals(key))video.favorites=val;
                 }else if(level==5)video.partField(key,val);
+                else if(level==34 || level==35)video.album.field(level,key,val);
+                else if(level==37)video.credit(key,val);
+                if(level==36 && c=='[')video.finishCredit();
+                if(level==33 && c=='[')video.album.finish();
                 if(level==4)video.endPart();
                 count++;
                 if(level==6)play.parts++;

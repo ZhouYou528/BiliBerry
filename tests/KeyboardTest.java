@@ -124,7 +124,7 @@ public final class KeyboardTest {
             +"\"title\":\"Demo\",\"progress\":22,\"duration\":160}],\"cursor\":{\"business\":\"archive\",\"max\":9,\"view_at\":23}}";
         app.job.complete(data);ok(app.job.page.query.equals("9/23/archive"));
         app.job.complete("{\"list\":[]}");press(h,"\r");ok(app.opened.equals(VideoInfo.ID) && app.seek==22);
-        ok(!h.keyChar('x',0,0));press(h," p");ok(h.catalog().count==1 && !h.catalog().more);
+        ok(h.keyChar('x',0,0) && "downloads".equals(app.opened));press(h," p");ok(h.catalog().count==1 && !h.catalog().more);
         press(h,"i");
         ok(app.job.page.mode==Catalog.STATS);
         LoginScreen profile=app.screen;
@@ -138,7 +138,10 @@ public final class KeyboardTest {
         WriteScreen w=app.form;w.keyChar('y',0,0);w.onClose();ok(FeedSocket.submits==0);
         Home picker=new Home(app,Catalog.FOLDERS,"42");picker.start();app.job.complete(AccountTest.folders);
         press(picker,"\r");ok(app.change.kind==Change.ADD && app.change.root.equals("234"));
-        w=app.form;w.tap(70);w.tap(70);ok(FeedSocket.submits==0);w.onClose();
+        w=app.form;ActionCard card=(ActionCard)read(w,"card");card.layout(488,450);
+        card.touchEvent(new net.rim.device.api.ui.TouchEvent(70,card.getHeight()-81));
+        card.touchEvent(new net.rim.device.api.ui.TouchEvent(70,card.getHeight()-81));
+        ok(FeedSocket.submits==0 && app.form==null);
         press(picker,"X");ok(app.change.kind==Change.REMOVE);app.form.onClose();
         Home comments=new Home(app,"42");comments.start();
         app.job.complete("{\"replies\":[{\"rpid\":100,\"content\":{\"message\":\"Test\"}}]}");
@@ -146,6 +149,12 @@ public final class KeyboardTest {
         press(comments,"W");ok(app.change.root.length()==0);app.form.onClose();
         Home thread=new Home(app,Catalog.THREAD,"42/100");thread.start();
         app.job.complete("{\"replies\":[{\"rpid\":300,\"content\":{\"message\":\"Test\"}}]}");
+        press(thread,"i");ok(app.job.page.signedDiscussion && app.account.path(app.job.page).endsWith("&oid=42&root=100"));
+        app.job.complete("{\"page\":{\"count\":15},\"replies\":[{\"rpid\":300,\"reply_control\":{\"location\":\"IP属地：广东\"},\"content\":{\"message\":\"Test\"}}]}");
+        ok(thread.catalog().more && thread.catalog().items[0].location.equals("IP属地：广东"));
+        press(thread," ");ok(app.job.page.signedDiscussion && app.job.page.page==2);
+        app.job.complete("{\"page\":{\"count\":15},\"replies\":[]}");
+        ok(thread.catalog().page==1 && thread.catalog().count==1 && !thread.catalog().more);
         press(thread,"A");ok(app.change.root.equals("100") && app.change.parent.equals("300"));
         w=app.form;EditField entry=(EditField)read(w,"input");
         ok(!w.keyChar('y',0,0));w.keyChar('\r',0,0);ok(!(Boolean)read(w,"preview"));
@@ -239,6 +248,32 @@ public final class KeyboardTest {
         for(int i=0;i<100 && !(Boolean)read(form,"finished");i++)Thread.sleep(10);
         ok((Boolean)read(form,"finished"));form.onClose();
     }
+    private static void community()throws Exception{
+        BiliBerry app=new BiliBerry();app.account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
+        Home feed=app.home;feed.start();press(feed,"d");
+        ok(app.job.page.mode==Catalog.DYNAMIC);
+        app.job.complete("{\"items\":[{\"id_str\":\"22\",\"type\":\"DYNAMIC_TYPE_DRAW\",\"basic\":{\"comment_type\":11,\"comment_id_str\":\"33\"},"+
+            "\"modules\":{\"module_dynamic\":{\"major\":{\"draw\":{\"items\":[{\"src\":\"http://i1.hdslb.com/bfs/album/1.jpg\"}]}}}}},"+AccountTest.dynamic+"]}");
+        press(feed,"z");ok(app.opened.equals("photos/1"));
+        press(feed,"wc");ok(app.opened.equals("3/11:33"));
+        feed.onClose();press(feed,"j\r");ok(app.opened.equals(VideoInfo.ID));
+        Home replies=new Home(app,Catalog.COMMENTS,"11:33");replies.start();
+        app.job.complete("{\"replies\":[{\"rpid\":3,\"content\":{\"message\":\"hello\"}}]}");
+        ok(!replies.catalog().personal());
+        press(replies,"i");ok(app.job.page.signedDiscussion && app.job.page.personal());
+        ok(app.account.path(app.job.page).endsWith("&oid=33"));
+        replies.onClose();press(replies,"r");ok(!app.job.page.personal());
+        String rows="{\"replies\":[{\"rpid\":3,\"content\":{\"message\":\"hello\"}}]}";
+        app.job.complete(rows);
+        press(replies,"i");FeedTask failed=app.job;
+        failed.owner.finish(failed,failed.page,false,"API -403");
+        ok(!replies.catalog().personal() && replies.catalog().count==1);
+        press(replies,"i");app.job.complete(rows);
+        ok(replies.catalog().personal() && ((String)read(replies.field,"notice")).contains("未返回"));
+        press(replies,"i");ok(!app.job.page.personal());app.job.complete(rows);
+        press(replies,"wat");ok(app.change==null && app.opened.equals("8/11:33/3"));
+        System.out.println("PASS / mixed timeline photo, discussion, direct video and read-only dynamic comments");
+    }
     private static void relation()throws Exception{
         BiliBerry app=new BiliBerry();app.account=new Account(AccountTest.nav(),AccountTest.session,AccountTest.key);
         NetScreen screen=app.detail=new NetScreen(app,VideoInfo.ID,"","");
@@ -248,7 +283,10 @@ public final class KeyboardTest {
         ok(app.job.page.mode==Catalog.RELATION && app.job.page.query.equals("34") && screen.actions().equals("ivnfoc"));
         screen.keyChar('a',0,0);screen.keyChar('y',0,0);ok(app.form==null);
         app.job.complete("{\"like\":false,\"coin\":0}");
-        ok(screen.actions().equals("ivnfocay") && screen.status().contains("未点赞") && screen.status().contains("未投币"));
+        ok(screen.actions().equals("ivnfocaypt") && screen.status().contains("未点赞") && screen.status().contains("未投币"));
+        view.touchEvent(new net.rim.device.api.ui.TouchEvent(548,387));
+        ok(app.form!=null && app.change.kind==Change.TRIPLE);app.form.onClose();
+        screen.keyChar('p',0,0);ok(app.form!=null && app.change.kind==Change.COIN_LIKE);app.form.onClose();
         screen.keyChar('z',0,0);ok(app.form==null);
         view.touchEvent(new net.rim.device.api.ui.TouchEvent(100,387));
         submit(app,Change.LIKE);
@@ -318,6 +356,9 @@ public final class KeyboardTest {
         press(app.home,"MA");
         FeedPanel advanced=(FeedPanel)app.home.field;
         ok((Boolean)read(advanced,"advanced"));
+        String[] main=(String[])read(advanced,"MAIN");
+        ok(main.length==10 && main[8].startsWith("高级选项") && main[9].equals("退出应用"));
+        for(String item:main)ok(!item.startsWith("首页布局") && !item.startsWith("弹幕样式"));
         ok(java.util.Arrays.equals((String[])read(advanced,"ADVANCED"),new String[]{"运行日志","离线自检","联网测试"}));
         app.opened=null;
         press(app.home,"ABNIVR");
@@ -334,10 +375,10 @@ public final class KeyboardTest {
         app.opened=null;
         advanced.touchEvent(new net.rim.device.api.ui.TouchEvent(320,389));
         ok(app.opened==null && Registry.calls==0);
-        ok(!(Boolean)read(advanced,"advanced") && (Integer)read(advanced,"option")==6);
+        ok(!(Boolean)read(advanced,"advanced") && (Integer)read(advanced,"option")==8);
         press(app.home,"AW");ok("net".equals(app.opened));
         advanced.paint(new net.rim.device.api.ui.Graphics());
-        app.home.onClose();ok(!(Boolean)read(advanced,"advanced") && (Integer)read(advanced,"option")==6);
+        app.home.onClose();ok(!(Boolean)read(advanced,"advanced") && (Integer)read(advanced,"option")==8);
         app.home.onClose();ok(!(Boolean)read(advanced,"menuOpen"));
         ok(!app.home.keyChar('l',0,0) && "net".equals(app.opened));
         press(app.home,"U");u=app.update;p=(UpdatePanel)u.field;
@@ -351,7 +392,7 @@ public final class KeyboardTest {
     }
     public static void main(String[] args)throws Exception{
         BiliBerry app=new BiliBerry();
-        list(app);entry(app);parts(app);social();profiles();relation();ota(app);GridTest.run();
+        list(app);entry(app);parts(app);social();profiles();community();relation();ota(app);GridTest.run();
         BiliBerry settings=new BiliBerry();
         press(settings.home,"md");PlayerMenu menu=settings.menu;
         ok(menu!=null);

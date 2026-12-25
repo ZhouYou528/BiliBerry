@@ -4,7 +4,6 @@ import java.io.*;
 import java.util.concurrent.*;
 import javax.microedition.rms.RecordStore;
 import net.rim.device.api.ui.*;
-import net.rim.device.api.ui.container.MainScreen;
 
 /** Exercise the shipped login worker and real screen handlers using fake network/OS bindings. */
 public final class AccountFlowTest {
@@ -107,11 +106,26 @@ final class BiliBerry {
     Account account;
     net.rim.device.api.system.Bitmap avatar;
     long avatarRetry;
+    int spaces;
     volatile int revision;
     int savedRevision(){return revision;}
     void saved(){revision++;}
     void showTab(int mode){home.tab(mode);}
     void browse(int mode,String query){opened=mode+"/"+query;}
+    SettingsScreen preferences;
+    void settings(char k){
+        opened="settings";home.onObscured();
+        preferences=new SettingsScreen(this,home.layout());
+        if(k!=0)preferences.list.press(k);
+    }
+    void popScreen(SettingsScreen s){
+        if(s!=preferences)throw new AssertionError();
+        preferences=null;home.onExposed();
+    }
+    void pushScreen(WordEditor editor){throw new AssertionError();}
+    void popScreen(WordEditor editor){throw new AssertionError();}
+    void downloads(VideoInfo video){opened="downloads";}
+    void photos(Photos set){opened="photos/"+set.count;}
     void playMoment(Home page,int second){opened="play/"+second;}
     int seek;
     void chooseRelated(Home page,Item item){opened=item.bv;}
@@ -135,7 +149,7 @@ final class BiliBerry {
     volatile int updateCalls;
     boolean quit;
     NetScreen detail;
-    MainScreen getActiveScreen(){return entry!=null?entry:form!=null?form:update!=null?update:screen!=null?screen:detail!=null?detail:home;}
+    Screen getActiveScreen(){return entry!=null?entry:form!=null?form:update!=null?update:screen!=null?screen:detail!=null?detail:home;}
     void popScreen(UpdateScreen s){update=null;}
     void leaveForUpdate(UpdateScreen s){quit=true;}
     void resetChannel(){}
@@ -149,6 +163,7 @@ final class BiliBerry {
     void otaDone(OtaJob job,Ota info,OtaFiles files,String error){otaInfo=info;downloaded=files;failure=error;}
     void network(boolean offline,String id){opened=id;}
     VideoEntry entry;
+    void search(boolean people){opened=people?"users":"search";}
     void results(String q){opened=q;home.results(q);}
     void resumeResults(){if(getActiveScreen()==home)home.start();}
     void popScreen(VideoEntry input){if(input!=entry)throw new AssertionError();entry=null;home.onExposed();}
@@ -189,7 +204,14 @@ final class FeedSocket {
     static String navError;
     static int polls;
     static volatile int submits;
-    void beginChange(Account owner,Change change)throws IOException{change.request(owner);submits++;}
+    static boolean failChange;
+    static String rejected;
+    void beginChange(Account owner,Change change)throws IOException{
+        if(change.spends())owner.rememberVisitor("mock-visitor");
+        change.request(owner);submits++;
+        if(rejected!=null)throw new IOException(rejected);
+        if(failChange)throw new IOException("TIMEOUT");
+    }
     FeedSocket(String h,boolean image){host=h;}
     static java.nio.file.Path betaRoot,stableRoot;
     static boolean damage,noBeta;

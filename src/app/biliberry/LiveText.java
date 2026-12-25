@@ -32,8 +32,8 @@ final class LiveText implements FeedTarget,Runnable {
     private long previewUntil;
     private boolean configured;
     private final int[] lanes=new int[5];
-    private final byte[] track=new byte[120];
-    private final int[] widths=new int[120];
+    private final byte[] track=new byte[180];
+    private final int[] widths=new int[180];
     private String message="";
     private volatile boolean moving;
     LiveText(BiliBerry app,Playback screen,VideoInfo video,PlayerBar bar,PlayerPrefs prefs){
@@ -56,14 +56,15 @@ final class LiveText implements FeedTarget,Runnable {
         if(frames>0 && frameTimeTotal>0)
             LogBook.note("DANMAKU paint "+(frames*1000L/frameTimeTotal)+" fps / "+frames+" intervals / max gap "+maxGap+"ms");
     }
+    boolean loading(){return job!=null;}
     boolean moving(){return moving;}
     void configure(){
         configured=true;
-        mode=prefs.mode();
+        mode=video.localPath==null?prefs.mode():0;
         canvasWidth=screen.pictureWidth();
         canvasHeight=Math.max(1,screen.pictureHeight()*prefs.height()/360);
         dirtyFrom=dirtyTo=0;
-        if(!screen.setOverlay(mode==1?canvasHeight:0) && mode==1){
+        if(!bar.layers(mode==1?canvasHeight:0) && mode==1){
             mode=2;prefs.change(1,1);bar.notifyUser("画面叠加不可用，已改用底栏");
         }
         if(mode==0)cancel();
@@ -120,7 +121,7 @@ final class LiveText implements FeedTarget,Runnable {
         if(segment.count>0){ready();arrange();}
         else if(complete)message="这一段暂无弹幕";
     }
-    private int rows(){return Math.max(1,Math.min(lanes.length,canvasHeight/(prefs.font()+9)));}
+    private int rows(){return Math.max(1,Math.min(lanes.length,canvasHeight/(prefs.font()+5+Preferences.get(Preferences.GAP)*5)));}
     private void arrange(){
         if(mode!=1)return;
         if(font==null)font=Font.getDefault().derive(Font.BOLD,prefs.font());
@@ -130,11 +131,13 @@ final class LiveText implements FeedTarget,Runnable {
         for(int i=0;i<segment.count;i++){
             Item item=segment.items[i];
             track[i]=-1;
-            if(lanes[lane]>item.second)continue;
-            track[i]=(byte)lane;
-            lanes[lane]=item.second+prefs.period()/1000;
+            int target=item.dmMode==5?0:item.dmMode==4?count-1:lane;
+            if(item.dmMode<4)for(int j=1;j<count && lanes[target]>item.second;j++)target=(target+1)%count;
+            if(lanes[target]>item.second)continue;
+            track[i]=(byte)target;
+            lanes[target]=item.second+prefs.period()/1000;
             widths[i]=0;
-            lane=(lane+1)%count;
+            if(item.dmMode<4)lane=(target+1)%count;
         }
     }
     private int captionColor=-1;
@@ -184,6 +187,7 @@ final class LiveText implements FeedTarget,Runnable {
             if(!before.equals(message))bar.refresh();
         }
         visibleCount=0;
+        boolean scrolling=false;
         if(mode==1 && segment!=null){
             for(int i=0;i<segment.count && visibleCount<visibleRows.length;i++){
                 long age=ms-segment.items[i].second*1000L;
@@ -192,12 +196,13 @@ final class LiveText implements FeedTarget,Runnable {
                     // Do not measure an entire six-minute response on the UI thread.
                     if(widths[i]==0)widths[i]=Math.min(460,font.getAdvance(segment.items[i].title));
                     visibleRows[visibleCount++]=i;
+                    if(segment.items[i].dmMode<4)scrolling=true;
                 }
             }
         }
         boolean before=preview,visible=visibleCount>0;
         preview=mode==1 && System.currentTimeMillis()<previewUntil;
-        moving=visible && !preview;
+        moving=scrolling && !preview;
         boolean repaint=before!=preview || !preview && (visible || drawn);
         drawn=visible;
         if(paused || !moving)lastPaint=0;
@@ -212,14 +217,16 @@ final class LiveText implements FeedTarget,Runnable {
         if(moving && !paused && screen.animating() && motion.fresh(System.currentTimeMillis()))
             redraw();
     }
-    private int laneY(int row){
-        return 6+row*(canvasHeight-prefs.font()-14)/Math.max(1,rows()-1);
+    private int laneY(int i){
+        int room=Math.max(0,canvasHeight-prefs.font()-14);
+        if(segment.items[i].dmMode==4)return 6+room;
+        return 6+Math.min(room,track[i]*(prefs.font()+5+Preferences.get(Preferences.GAP)*5));
     }
     // Invalidate the vertical span of current and previous rows, including the text shadow.
     private void redraw(){
         int first=preview?8:canvasHeight,end=preview?prefs.font()+22:0;
         if(!preview)for(int j=0;j<visibleCount;j++){
-            int y=laneY(track[visibleRows[j]]);
+            int y=laneY(visibleRows[j]);
             first=Math.min(first,y-3);end=Math.max(end,y+prefs.font()+10);
         }
         int from=dirtyTo==0?first:Math.min(first,dirtyFrom);
@@ -273,7 +280,8 @@ final class LiveText implements FeedTarget,Runnable {
                 if(age<0)break;
                 if(row<0 || age>=prefs.period())continue;
                 int x=canvasWidth-(int)((canvasWidth+widths[i])*age/prefs.period());
-                int y=laneY(row);
+                if(item.dmMode>=4)x=Math.max(0,(canvasWidth-widths[i])/2);
+                int y=laneY(i);
                 if(x<canvasWidth)firstDraw();
                 line(g,item.title,x,y,460,prefs.color(item.color));
             }

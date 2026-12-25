@@ -54,7 +54,7 @@ public final class AccountTest {
         ok(account.name.equals("测试账号") && account.mid.equals("701"));
         ok(account.path(new Catalog(Catalog.FOLDERS,"",2)).contains("up_mid=701&pn=2&ps=10"));
         ok(account.path(new Catalog(Catalog.FAVORITES,"23",1)).contains("media_id=23&pn=1"));
-        ok(account.path(new Catalog(Catalog.DYNAMIC,"123456",2)).endsWith("type=video&offset=123456"));
+        ok(account.path(new Catalog(Catalog.DYNAMIC,"123456",2)).endsWith("type=all&offset=123456"));
         String mix=AuthData.mix(image,image);
         ok(Account.recommendation(0,1720000000L,mix).endsWith("w_rid=afaab4961b9c98041d83347db7f3c318"));
         for(int mode:new int[]{0,1,2,3,5,7,8}){

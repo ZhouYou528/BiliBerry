@@ -10,7 +10,7 @@ python3 tools/release.py --zip
 
 构建结果保存在 `build/`，手机安装目录在 `build/install/`。从 1.0.0 起，发行附件命名为 `BiliBerry-版本号.zip`，例如 `BiliBerry-1.0.0.zip`。0.x 版本保留 `-9900` 后缀。构建和打包时会核对应用标识、模块顺序、文件名、长度和 JAD 中的摘要。请使用默认 Python 模式，避免 `-O` 关闭断言。
 
-标题栏共用 `assets/wordmark.png`，构建时无需安装字体。上下两行各 131 × 33 像素，字形贴左上角。上行为白底粉字（#EA4078），下行为粉底（#FB7299）深梅紫字（#3F1D30）。两行均为 Avenir Next Heavy 29 px，字距 −1.1 px。
+标题栏共用 `assets/wordmark.png`，构建时无需安装字体。三行各 131 × 33 像素，字形贴左上角。按顺序为白底粉字（#EA4078）、粉底（#FB7299）深梅紫字（#3F1D30）、深灰底（#22212B）粉字（#FB7299）。三行均为 Avenir Next Heavy 29 px，字距 −1.1 px。
 
 | 可选联网测试 | 验证内容 |
 | --- | --- |
@@ -18,6 +18,8 @@ python3 tools/release.py --zip
 | `python3 tools/test.py --media` | 360p MP4 文件头、HTTP 206 和非零偏移读取 |
 | `python3 tools/test.py --covers` | 9 张网格小图和详情大图 |
 | `python3 tools/test.py --catalog` | 热门、评论和中英文搜索分页 |
+| `python3 tools/test.py --discovery` | 匿名只读验证分区、排行榜、热搜、搜索、UP 主资料、合集、系列、动态及投稿。服务可能限频，投稿接口失败后跳过后续排序请求 |
+| `python3 tools/test.py --community` | 匿名获取站点访客标识并读取公开视频评论，检查头像路径、置顶和属地。有配图时验证大图和缩略图，不提交互动 |
 | `python3 tools/test.py --social` | 匿名检查头像、视频统计、相关视频、楼中楼和两段弹幕 |
 | `python3 tools/test.py --profile` | 匿名验证两页公开空间动态以及视频互动状态的登录要求。若接口返回 -352，需在真机登录后验证 |
 | `python3 tools/test.py --account` | 生成二维码、查询未扫码状态、访客推荐、公开收藏、动态和观看历史的未登录响应 |

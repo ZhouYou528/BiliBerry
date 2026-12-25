@@ -11,7 +11,7 @@ interface FeedTarget {
 /** A list job and a cover job cannot starve each other. Each lane retains
  * at most one running job and the most recent pending screen snapshot. */
 final class FeedTask {
-    private static final FeedLane lists=new FeedLane(),images=new FeedLane();
+    private static final FeedLane lists=new FeedLane(),images=new FeedLane(),comments=new FeedLane();
     private final BiliBerry app;
     private final FeedTarget owner;
     private final Catalog page;
@@ -25,7 +25,7 @@ final class FeedTask {
         this.app=app;this.owner=owner;this.page=page;this.paths=paths;
         account=paths==null && page.personal()?app.account:null;
         wire=new FeedWire(paths!=null);
-        lane=paths==null?lists:images;
+        lane=paths!=null?images:page.duringPlayback?comments:lists;
     }
     void cancel(){cancelled=true;promote();lane.remove(this);wire.cancel();}
     void prefetch(){speculative=true;start();}
@@ -39,7 +39,10 @@ final class FeedTask {
     private void image(final String path,byte[] bytes)throws IOException{
         final Bitmap image=Bitmap.createBitmapFromBytes(bytes,0,bytes.length,1);
         boolean face=Item.avatar(path);
-        if(image==null || image.getWidth()!=(face?40:page==null?288:128) || image.getHeight()!=(face?40:page==null?162:72))throw new IOException("thumbnail");
+        if(image==null)throw new IOException("thumbnail");
+        if(path.endsWith(Photos.SIZE)){
+            if(image.getWidth()>544 || image.getHeight()>344)throw new IOException("photo");
+        }else if(image.getWidth()!=(face?40:page==null?288:128) || image.getHeight()!=(face?40:page==null?162:72))throw new IOException("thumbnail");
         // Do not queue an unbounded number of decoded bitmaps on a busy UI.
         app.invokeAndWait(new Runnable(){
             public void run(){if(!cancelled)owner.cover(FeedTask.this,path,image);}
@@ -59,8 +62,8 @@ final class FeedTask {
             if(cancelled)return;
             if(speculative && !CoverCache.room()){report("low memory");return;}
             wire.start();
-            if(paths==null && page.live!=null){
-                // Only the playback segment. The same lane later serves interactive lists.
+            if(paths==null && (page.live!=null || page.duringPlayback)){
+                // Both optional playback requests run at low priority.
                 Thread worker=Thread.currentThread();
                 int previous=worker.getPriority();
                 try{
@@ -88,7 +91,7 @@ final class FeedTask {
         if(cancelled)return;
         String name=paths!=null?"COVER "+wire.host()+" "+loaded+"/"+requested:
             page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":page.personal()?"ACCOUNT "+page.mode:
-            page.mode==Catalog.DANMAKU?"TIMELINE":page.mode==Catalog.RELATED?"RELATED":"COMMENTS";
+            page.mode>=Catalog.REGION?"DISCOVER "+page.mode:page.mode==Catalog.DANMAKU?"TIMELINE":page.mode==Catalog.RELATED?"RELATED":"COMMENTS";
         LogBook.note((speculative?"PREFETCH ":"")+name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
             (reason!=null?reason:paths==null?page.count+" items":"done"));
         report(reason);

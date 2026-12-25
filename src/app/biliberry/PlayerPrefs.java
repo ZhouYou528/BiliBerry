@@ -13,7 +13,7 @@ final class PlayerPrefs {
         {"原色","纯白","樱花粉","天空蓝","薄荷绿","暖黄"}
     };
     private static final int[] COLORS={0,0xFFFFFF,0xFF91B5,0x80D9FF,0x85F4C7,0xFFE680};
-    private final byte[] values={0,0,1,0,1,2,0};
+    private final byte[] values={0,0,1,0,1,2,0,0};
     private boolean dirty;
     PlayerPrefs(){
         RecordStore store=null;
@@ -29,14 +29,19 @@ final class PlayerPrefs {
                 next[1]=(byte)(data[0]==1?1:0);
                 System.arraycopy(data,1,next,2,4);data=next;
             }
-            if(data.length!=6 && data.length!=values.length)return;
-            for(int i=0;i<data.length;i++)if(data[i]<0 || data[i]>=VALUES[i].length)return;
+            if(data.length!=6 && data.length!=7 && data.length!=values.length)return;
+            for(int i=0;i<data.length;i++)if(data[i]<0 || data[i]>=(i==7?2:VALUES[i].length))return;
             System.arraycopy(data,0,values,0,data.length);
         }catch(Exception absent){}
         finally{close(store);}
     }
     private static void close(RecordStore store){
         if(store!=null)try{store.closeRecordStore();}catch(Exception ignored){}
+    }
+    boolean autoplay(){return values[7]!=0;}
+    boolean toggleAuto(){
+        values[7]=(byte)(autoplay()?0:1);dirty=true;
+        return save();
     }
     boolean enabled(){return values[0]!=0;}
     boolean onVideo(){return values[1]==1;}

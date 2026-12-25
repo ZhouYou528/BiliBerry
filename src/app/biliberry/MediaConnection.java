@@ -31,7 +31,7 @@ final class MediaConnection extends MediaPipe implements Runnable {
         notifyAll();
     }
     void reading(boolean active)throws IOException{arm(active?15000:0);}
-    void progress(int filled,int target){view.buffering(filled,target);}
+    void progress(int filled,int target){if(view!=null)view.buffering(filled,target);}
     public void run(){
         synchronized(this){
             while(!cancelled){
@@ -42,6 +42,7 @@ final class MediaConnection extends MediaPipe implements Runnable {
         }
         release();
     }
+    boolean stoppedByUser(){return cancelled && !timeout;}
     synchronized void cancel(){cancelled=true;notifyAll();video.forget();}
     void release(){
         StreamConnection sc;InputStream in;OutputStream out;
@@ -85,13 +86,18 @@ final class MediaConnection extends MediaPipe implements Runnable {
     }
     int resolve()throws IOException{
         new Thread(this).start();
-        view.loading(0,"正在获取播放信息");
+        if(view!=null)view.loading(0,"正在获取播放信息");
         try{
             random=video.random==null?ApiTLS.entropy():video.random;
             if(cancelled)throw new IOException("stopped");
             info=video.take();
             if(info==null){
                 BBClient session=connect(ApiTLS.HOST);
+                if(view==null){
+                    VideoInfo detail=VideoInfo.request(session.getInputStream(),session.getOutputStream(),video.id);
+                    if(!detail.downloadable || !detail.preferred(video.cid).cid.equals(video.cid))throw new IOException("API download");
+                    if(!detail.reusable){release();session=connect(ApiTLS.HOST);}
+                }
                 info=PlayInfo.request(session.getInputStream(),session.getOutputStream(),video);
             }else LogBook.note("MEDIA API reused");
             boolean fast=info.backup!=null && history.preferBackup(info.primary.host,info.backup.host,System.currentTimeMillis());
@@ -104,11 +110,13 @@ final class MediaConnection extends MediaPipe implements Runnable {
         }catch(IOException e){throw issue(e);}
         finally{release();}
     }
+    String validator(){return etag;}
+    void expect(String tag){etag=tag;}
     boolean ranges(){return ranged;}
     InputStream open(int offset)throws IOException{
         for(;;){
             boolean backup=selected==info.backup;
-            if(offset==0)view.loading(1,backup?"正在连接备用视频服务器":"正在连接视频服务器");
+            if(view!=null && offset==0)view.loading(1,backup?"正在连接备用视频服务器":"正在连接视频服务器");
             long begin=System.currentTimeMillis();
             try{
                 BBClient c=connect(selected.host);

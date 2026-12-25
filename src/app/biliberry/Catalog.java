@@ -9,17 +9,30 @@ final class Catalog {
     static final int THREAD=8,RELATED=9,LATER=10,DANMAKU=11,STATS=12;
     static final int FOLLOWING=13,FANS=14,UPLOADS=15,POSTS=16;
     static final int RELATION=17;
+    static final int REGION=18,RANK=19,TRENDS=20,USERS=21,CARD=22,MEMBER_CARD=23,
+        LIBRARY=24,SEASON=25,SERIES=26,PUBLIC_VIDEOS=27,PUBLIC_POSTS=28,EXPLORE=29,FILTERS=30;
+    FilterList filters;
+    int sort;
+    String author="";
+    final CreatorInfo creator;
+    static boolean uploads(int m){return m==UPLOADS || m==PUBLIC_VIDEOS;}
+    static boolean discoveryList(int m){
+        return m==REGION || m==RANK || m==USERS || m==LIBRARY || m==SEASON || m==SERIES ||
+            m==PUBLIC_VIDEOS || m==PUBLIC_POSTS;
+    }
+    static boolean videoList(int m){return m==REGION || m==RANK || m==SEASON || m==SERIES || uploads(m);}
     int liked=-1,coins=-1;
     static boolean profile(int m){return m>=FOLLOWING && m<=POSTS;}
-    static boolean people(int m){return m==FOLLOWING || m==FANS;}
-    static boolean cursor(int m){return m==HISTORY || m==DYNAMIC || m==POSTS;}
+    static boolean people(int m){return m==FOLLOWING || m==FANS || m==USERS;}
+    static boolean cursor(int m){return m==HISTORY || m==DYNAMIC || m==POSTS || m==PUBLIC_POSTS;}
     String balance=null;
     String following="—",followers="—",posts="—";
     String offset="",viewer="";
-    private boolean visible,video;
+    private final Discussion replies;
     private String kind="";
-    static boolean personal(int m){return profile(m) || m==RELATION || m==HISTORY || m==STATS || m==LATER || m>=RECOMMEND && m<=FAVORITES;}
-    boolean personal(){return personal(mode);}
+    static boolean personal(int m){return m==FILTERS || profile(m) || m==MEMBER_CARD || m==RELATION || m==HISTORY || m==STATS || m==LATER || m>=RECOMMEND && m<=FAVORITES;}
+    boolean signedDiscussion;
+    boolean personal(){return personal(mode) || signedDiscussion && discussion() && !duringPlayback;}
     boolean discussion(){return mode==COMMENTS || mode==THREAD;}
     final int mode,page;
     private final CloudHistory history;
@@ -27,6 +40,7 @@ final class Catalog {
     private boolean restricted;
     final String query;
     final Item[] items;
+    boolean duringPlayback;
     LiveSamples live; // Only set for an in-flight player segment.
     int count,base;
     boolean more;
@@ -34,11 +48,14 @@ final class Catalog {
     private int seen;
     private Item current;
     Catalog(int mode,String query,int page){
-        this(mode,query,page,mode==LATER?100:mode==DANMAKU?36:mode==SEARCH||mode==DYNAMIC||mode==POSTS||mode==RELATED?20:LIMIT);
+        this(mode,query,page,mode==LATER||mode==RANK?100:mode==DANMAKU?36:mode==SEARCH||mode==USERS||mode==DYNAMIC||mode==POSTS||mode==PUBLIC_POSTS||mode==RELATED?20:mode==COMMENTS && page==1?LIMIT+3:LIMIT);
     }
     Catalog(int mode,String query,int page,int size){
         history=mode==HISTORY?new CloudHistory():null;
-        post=mode==POSTS?new SpacePost():null;
+        post=mode==POSTS || mode==PUBLIC_POSTS || mode==DYNAMIC?new SpacePost():null;
+        replies=mode==COMMENTS || mode==THREAD?new Discussion():null;
+        creator=mode==CARD || mode==MEMBER_CARD?new CreatorInfo():null;
+        if(mode==FILTERS)filters=new FilterList();
         this.mode=mode;this.query=query;this.page=page;items=new Item[size];
     }
     static String encode(String text)throws IOException{
@@ -56,8 +73,8 @@ final class Catalog {
     String path()throws IOException{
         if(page<1 || page>999)throw new IOException("page");
         if(mode==HOT)return "/x/web-interface/popular?pn="+page+"&ps=10";
-        if(mode==SEARCH && query.trim().length()>0 && query.length()<=48)
-            return "/x/web-interface/search/type?search_type=video&page="+page+"&page_size=20&keyword="+encode(query);
+        if(mode==SEARCH || mode==USERS)return Discovery.search(this);
+        if(mode>=REGION)return Discovery.path(this);
         if(mode==RELATED && query.equals(VideoInfo.normalize(query)) && page==1)
             return "/x/web-interface/archive/related?bvid="+query;
         if(mode==DANMAKU){
@@ -70,13 +87,7 @@ final class Catalog {
                 }
             }
         }
-        if(mode==THREAD){
-            int sep=query.indexOf('/');
-            if(sep>0 && AuthData.id(query.substring(0,sep)) && AuthData.id(query.substring(sep+1)))
-                return "/x/v2/reply/reply?type=1&pn="+page+"&ps=10&oid="+query.substring(0,sep)+"&root="+query.substring(sep+1);
-        }
-        if(mode==COMMENTS && VideoInfo.digits(query) && query.length()<=20)
-            return "/x/v2/reply?type=1&sort=2&pn="+page+"&ps=10&oid="+query;
+        if(discussion())return Discussion.path(this);
         throw new IOException("query");
     }
     void parse(String json)throws IOException{
@@ -87,25 +98,48 @@ final class Catalog {
         VideoInfo.checkCode(code);
         if(mode==RELATION && (liked<0 || coins<0))throw new IOException("JSON relation");
         if(restricted)throw new IOException("API -352");
-        if(people(mode) || mode==UPLOADS)
+        if(creator!=null && (!query.equals(creator.mid) || creator.name.length()==0))throw new IOException("JSON creator");
+        if(people(mode) || uploads(mode) || mode==LIBRARY || mode==SEASON || mode==SERIES)
             more=seen>0 && (VideoInfo.digits(total)?number(total)>page*LIMIT:seen>=LIMIT);
+        // Newlist reports count=0 even on full pages.
+        if(mode==REGION)more=seen>=LIMIT;
         if(mode==RECOMMEND)more=seen>0;
-        if(mode==LATER)more=false;
+        if(mode==LATER || mode==RANK || mode==TRENDS)more=false;
         if(history!=null){
             offset=history.cursor();
             more=seen>0 && page<100 && CloudHistory.valid(offset) && !offset.equals(query);
         }
-        if(mode==DYNAMIC || mode==POSTS)more=more && AuthData.id(offset) && !offset.equals(query) && page<100;
-        if(mode==SEARCH)more=VideoInfo.digits(pages)?number(pages)>page:seen>=items.length;
-        if(discussion())more=VideoInfo.digits(total)?number(total)>page*LIMIT:seen>=items.length;
-        more=more && (count>0 || personal()) && page<999;
+        if(post!=null)more=more && AuthData.id(offset) && !offset.equals(query) && page<100;
+        if(mode==SEARCH || mode==USERS)more=VideoInfo.digits(pages)?number(pages)>page:seen>=items.length;
+        if(replies!=null)more=replies.more(page);
+        more=more && (count>0 || personal(mode) || post!=null) && page<999;
     }
     private static long number(String s){
         return s.length()<=17 && VideoInfo.digits(s)?Long.parseLong(s):0L;
     }
     int child(int level,String key){
         if(level==1 && "data".equals(key))return mode==RELATED?10:2;
-        if(mode==UPLOADS){
+        if(filters!=null){
+            if(level==2 && "rule".equals(key)){filters.seen=true;return 60;}
+            return level==60?61:0;
+        }
+        if(replies!=null)return replies.child(this,level,key);
+        if(creator!=null)return creator.child(level,key);
+        if(mode==TRENDS){
+            if(level==2 && key.equals("trending"))return 43;
+            if(level==43 && key.equals("list"))return 10;
+        }
+        if(mode==LIBRARY){
+            if(level==2 && key.equals("items_lists"))return 44;
+            if(level==44 && key.equals("page"))return 12;
+            if(level==44 && (key.equals("seasons_list")||key.equals("series_list")))return 10;
+            if(level==11 && key.equals("meta"))return 45;
+        }
+        if(level==2 && (mode==REGION || mode==SEASON || mode==SERIES)){
+            if(key.equals("archives"))return 10;
+            if(key.equals("page"))return 12;
+        }
+        if(uploads(mode)){
             if(level==2 && "list".equals(key))return 24;
             if(level==24 && "vlist".equals(key))return 10;
             if(level==2 && "page".equals(key))return 12;
@@ -115,55 +149,53 @@ final class Catalog {
             if(level==11 && "history".equals(key))return 23;
         }
         if(level==2){
-            if((mode==RECOMMEND && "item".equals(key)) || ((mode==DYNAMIC || mode==POSTS) && "items".equals(key))
+            if((mode==RECOMMEND && "item".equals(key)) || ((post!=null) && "items".equals(key))
                 || (mode==FAVORITES && "medias".equals(key)) || ((mode==FOLDERS || people(mode)) && "list".equals(key)))return 10;
-            if(((mode==HOT || mode==LATER || mode==HISTORY) && "list".equals(key)) || (mode==SEARCH && "result".equals(key))
-                || (discussion() && "replies".equals(key)))return 10;
-            if(discussion() && "page".equals(key))return 12;
+            if(((mode==HOT || mode==RANK || mode==LATER || mode==HISTORY) && "list".equals(key)) || ((mode==SEARCH || mode==USERS) && "result".equals(key)))return 10;
         }
         if(level==10 && count<items.length){
             if(history!=null)history.start();
             if(post!=null)post.start();
-            current=new Item();visible=mode!=DYNAMIC;video=false;kind="";return 11;
+            current=new Item();kind="";return 11;
         }
         if(post!=null)return post.child(level,key);
         if(people(mode))return 0;
-        if(mode==DYNAMIC){
-            if(level==11 && "modules".equals(key))return 16;
-            if(level==16 && "module_author".equals(key))return 13;
-            if(level==16 && "module_dynamic".equals(key))return 17;
-            if(level==17 && "major".equals(key))return 18;
-            if(level==18 && "archive".equals(key))return 19;
-            if(level==19 && "stat".equals(key))return 14;
-            return 0;
-        }
         if(level==11){
             if("owner".equals(key)||"member".equals(key)||"upper".equals(key))return 13;
             if("stat".equals(key)||"cnt_info".equals(key))return 14;
-            if("content".equals(key))return 15;
         }
         return 0;
     }
     boolean wants(int level,String k){
         if(level==1)return k.equals("code");
+        if(filters!=null)return level==61 && ("filter".equals(k) || "type".equals(k));
+        if(replies!=null)return replies.wants(level,k);
+        if(creator!=null)return creator.wants(level,k);
+        if(mode==TRENDS)return level==11 && k.equals("keyword");
+        if(level==12 && k.equals("total"))return true;
+        if(mode==LIBRARY)return level==45 && (k.equals("name")||k.equals("season_id")||
+            k.equals("series_id")||k.equals("total")||k.equals("cover"));
+        if(mode==USERS && (level==2 && k.equals("numPages") || level==11 &&
+            (k.equals("usign") || k.equals("upic") || k.equals("fans"))))return true;
         if(mode==RELATION)return level==2 && (k.equals("like") || k.equals("coin"));
         if(people(mode))return level==2?k.equals("total"):level==11 && (k.equals("mid")||
             k.equals("uname")||k.equals("sign")||k.equals("face")||k.equals("attribute"));
-        if(mode==UPLOADS && (level==11 && k.equals("length") || level==2 && k.equals("is_risk")))return true;
+        if(uploads(mode) && (level==11 && k.equals("length") || level==2 && k.equals("is_risk")))return true;
         if(post!=null && level!=2)return post.wants(level,k);
         if(history!=null)return history.wants(level,k);
         if(level==2 && mode==STATS)return k.equals("following")||k.equals("follower")||k.equals("dynamic_count");
         if(level==2)return k.equals("no_more")||k.equals("numPages")||k.equals("has_more")||k.equals("offset")||k.equals("mid");
-        if(level==18)return k.equals("type");
-        if(level==11 && mode==DYNAMIC)return k.equals("visible");
-        if(level==11 || level==19)return k.equals("aid")||k.equals("id")||k.equals("cover")||k.equals("duration_text")||
+        if(level==11)return k.equals("aid")||k.equals("id")||k.equals("cover")||k.equals("duration_text")||
             k.equals("fav_state")||k.equals("media_count")||k.equals("type")||k.equals("goto")||k.equals("bv_id")||k.equals("bvid")||k.equals("title")||k.equals("author")||k.equals("duration")
-            ||k.equals("pic")||k.equals("play")||k.equals("like")||k.equals("rcount")||k.equals("rpid_str")||k.equals("rpid");
+            ||k.equals("pic")||k.equals("play")||k.equals("like")||k.equals("rcount");
         return level==12&&k.equals("count")||level==13&&(k.equals("name")||k.equals("uname"))
-            ||level==14&&(k.equals("view")||k.equals("play"))||level==15&&k.equals("message");
+            ||level==14&&(k.equals("view")||k.equals("play"));
     }
     void field(int level,String k,String v){
         if(level==1 && k.equals("code"))code=v;
+        if(filters!=null){filters.field(level,k,v);return;}
+        if(replies!=null){replies.field(this,level,k,v);return;}
+        if(creator!=null){creator.field(level,k,v);return;}
         if(history!=null && level!=10){history.field(level,k,v,current);return;}
         if(level==2){
             if(mode==RELATION){
@@ -172,7 +204,7 @@ final class Catalog {
                 return;
             }
             if(people(mode) && k.equals("total"))total=v;
-            if(mode==UPLOADS && k.equals("is_risk"))restricted="true".equals(v)||"1".equals(v);
+            if(uploads(mode) && k.equals("is_risk"))restricted="true".equals(v)||"1".equals(v);
             if(mode==STATS && v.length()<=12 && VideoInfo.digits(v)){
                 if(k.equals("following"))following=v;
                 if(k.equals("follower"))followers=v;
@@ -181,33 +213,47 @@ final class Catalog {
             if(k.equals("no_more"))more="false".equals(v);
             if(k.equals("numPages"))pages=v;
             if(k.equals("has_more"))more="true".equals(v)||"1".equals(v);
-            if((mode==DYNAMIC || mode==POSTS) && k.equals("offset"))offset=v;
+            if((post!=null) && k.equals("offset"))offset=v;
             if(mode==RECOMMEND && k.equals("mid") && VideoInfo.digits(v))viewer=v;
         }
-        if(level==12 && k.equals("count"))total=v;
+        if(level==12 && (k.equals("count") || k.equals("total")))total=v;
         if(current==null)return;
         if(level==10){
             seen++;
             if(accepted()){
                 boolean duplicate=false;
-                if(!discussion() && mode!=FOLDERS)for(int i=0;i<count;i++)if(current.same(items[i],mode))duplicate=true;
-                if(!duplicate)items[count++]=current;
+                if(mode!=FOLDERS)for(int i=0;i<count;i++)if(current.same(items[i],mode))duplicate=true;
+                if(!duplicate){
+                    if(mode==RANK)current.title=seen+"  "+current.title;
+                    items[count++]=current;
+                }
             }
             current=null;
+        }else if(mode==TRENDS && level==11 && k.equals("keyword") && !v.equals("null") && v.length()<=48){
+            current.title=Item.plain(v);current.entryId=current.title;
+        }else if(mode==LIBRARY && level==45){
+            if(k.equals("name"))current.title=Item.plain(v);
+            if(k.equals("cover"))current.picture=Item.picture(v);
+            if(k.equals("total"))current.stat=number(v)+" 个视频";
+            if((k.equals("season_id") || k.equals("series_id")) && AuthData.id(v)){
+                boolean season=k.equals("season_id");
+                current.entryId=(season?"s":"r")+v;
+                current.owner=season?"合集":"系列";
+            }
         }else if(post!=null)post.field(level,k,v,current);
         else if(people(mode)){
             if(level!=11)return;
             if(k.equals("mid") && AuthData.id(v))current.entryId=v;
-            if(k.equals("uname"))current.title=Item.plain(v);
+            if(k.equals("uname"))current.title=Item.title(v);
+            if(k.equals("usign") && !v.equals("null"))current.owner=Item.plain(v);
+            if(k.equals("upic"))current.picture=Item.face(v);
+            if(k.equals("fans") && VideoInfo.digits(v))current.stat=number(v)+" 粉丝";
             if(k.equals("face"))current.picture=Item.face(v);
             if(k.equals("sign") && !v.equals("null"))current.owner=Item.plain(v);
             if(k.equals("attribute") && v.equals("6"))current.stat="互相关注";
         }else if(level==13 && (k.equals("name")||k.equals("uname")))current.owner=Item.plain(v);
         else if(level==14 && (k.equals("view") || k.equals("play")))current.stat=views(v);
-        else if(level==18 && k.equals("type"))video="MAJOR_TYPE_ARCHIVE".equals(v);
-        else if(level==15 && k.equals("message") && discussion())current.title=Item.plain(v);
-        else if(level==11 || level==19){
-            if(k.equals("visible"))visible="true".equals(v);
+        else if(level==11){
             if((mode==RECOMMEND && k.equals("goto")) || (mode==FAVORITES && k.equals("type")))kind=v;
             if(mode==FOLDERS && k.equals("id") && AuthData.id(v))current.folder=v;
             if(mode==FOLDERS && k.equals("fav_state") && "1".equals(v))current.owner="已收藏";
@@ -216,27 +262,24 @@ final class Catalog {
             if(k.equals("cover"))current.picture=Item.picture(v);
             if(k.equals("duration_text"))current.time=Item.time(v);
             if((k.equals("bvid")||k.equals("bv_id")) && v.equals(VideoInfo.normalize(v)))current.bv=v;
-            if(k.equals("title") && !discussion())current.title=Item.title(v);
+            if(k.equals("title"))current.title=Item.title(v);
             if(k.equals("author"))current.owner=Item.plain(v);
             if(k.equals("duration"))current.time=Item.time(v);
-            if(mode==UPLOADS && k.equals("length"))current.time=Item.time(v);
+            if(uploads(mode) && k.equals("length"))current.time=Item.time(v);
             if(k.equals("pic"))current.picture=Item.picture(v);
             if(k.equals("play"))current.stat=views(v);
             if(k.equals("like"))current.stat=number(v)+" 赞";
-            if(discussion() && (k.equals("rpid") || k.equals("rpid_str")) && AuthData.id(v))current.rpid=v;
             if(k.equals("rcount") && number(v)>0)current.time=v+" 回复";
         }
     }
     private boolean accepted(){
         if(history!=null)return history.accept(current);
-        if(post!=null)return post.accept(current);
+        if(post!=null)return post.accept(current,mode==DYNAMIC);
         if(current.title.length()==0)return false;
-        if(people(mode))return current.entryId.length()>0;
-        if(discussion())return true;
+        if(people(mode) || mode==LIBRARY || mode==TRENDS)return current.entryId.length()>0;
         if(mode==RELATED && current.bv.equals(query))return false;
         if(mode==FOLDERS)return current.folder.length()>0;
         if(mode==RECOMMEND && !kind.equals("av"))return false;
-        if(mode==DYNAMIC && (!visible || !video))return false;
         if(mode==FAVORITES && (!kind.equals("2") || current.title.equals("已失效视频")))return false;
         return current.bv.length()>0;
     }
@@ -251,12 +294,21 @@ final class Catalog {
 }
 
 final class Item {
-    String entryId="";
+    String entryId="",location="",discussion="";
+    boolean pinned;
+    Photos photos;
+    void addPhoto(String url){
+        String path=Photos.path(url);
+        if(path.length()==0)return;
+        if(photos==null)photos=new Photos();
+        photos.add(path);
+    }
     boolean same(Item other,int mode){
-        if(Catalog.people(mode) || mode==Catalog.POSTS)return entryId.equals(other.entryId);
+        if(Catalog.people(mode) || mode==Catalog.DYNAMIC || mode==Catalog.POSTS || mode==Catalog.PUBLIC_POSTS || mode==Catalog.LIBRARY || mode==Catalog.TRENDS)return entryId.equals(other.entryId);
         return bv.equals(other.bv) && (mode!=Catalog.HISTORY || watchCid.equals(other.watchCid));
     }
     String aid="",rpid="",folder="",watchCid="",bv="",title="",owner="",stat="",time="",picture="";
+    int dmMode=1;
     int titleBreak,gridBreak,second,color=0xFFFFFF;
     static String plain(String s){
         return s.replace('\n',' ').replace('\r',' ').replace('\t',' ').trim();
@@ -317,7 +369,7 @@ final class Item {
         int slash=url.indexOf('/',offset);
         if(offset==0 || slash<0 || url.length()>210)return "";
         String host=url.substring(offset,slash);
-        if(!host.equals("i0.hdslb.com")&&!host.equals("i1.hdslb.com")&&!host.equals("i2.hdslb.com"))return "";
+        if(!host.equals("i0.hdslb.com")&&!host.equals("i1.hdslb.com")&&!host.equals("i2.hdslb.com")&&!host.equals("archive.biliimg.com"))return "";
         String p=url.substring(slash);
         if(!p.startsWith("/bfs/archive/") || p.indexOf("..")>=0)return "";
         for(int i=13;i<p.length();i++){

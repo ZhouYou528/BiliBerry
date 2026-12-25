@@ -22,6 +22,28 @@ final class GridTest {
         }
         return rows.append("],\"no_more\":false}").toString();
     }
+    private static final class BrandPaint extends Graphics {
+        int bar,frame,inside,triangle,mark;
+        public void fillRect(int x,int y,int w,int h){
+            if(x==0 && y==0 && w==640)bar=color;
+            if(x==38 && y==29 && w==1)triangle=color;
+        }
+        public void fillRoundRect(int x,int y,int w,int h,int a,int b){
+            if(x==20 && y==19)frame=color;
+            if(x==25 && y==24)inside=color;
+        }
+        public void drawBitmap(int x,int y,int w,int h,Bitmap b,int p,int q){
+            if(x!=78 || y!=19)return;
+            ok(w==131 && h==33 && p==0 && q==66);
+            int ink=0;
+            for(int i=0;i<h;i++){
+                ok(b.pixel(w-1,q+i)==bar);
+                for(int j=0;j<w;j++)if(b.pixel(j,q+i)==frame)ink++;
+            }
+            ok(ink>1000);mark++;
+        }
+        void check(){ok(mark==1 && bar==0x22212B && inside==bar && frame==Pink.MAIN && triangle==frame);}
+    }
     private static void wordmark(){
         BiliBerry app=new BiliBerry();
         FeedPanel home=(FeedPanel)app.home.field;
@@ -32,6 +54,21 @@ final class GridTest {
         ((LoginPanel)new LoginScreen(app).field).paint(g);
         ((FeedPanel)new Home(app).field).paint(g);
         ok(Bitmap.loads==1 && g.homeMarks==3 && g.pinkMarks==1 && g.labels==0);
+        Preferences.change(Preferences.THEME,1);
+        BrandPaint dark=new BrandPaint();home.paint(dark);dark.check();
+        dark=new BrandPaint();new ProgressPanel().paint(dark);dark.check();
+        Preferences.change(Preferences.THEME,-1);
+        home.paint(g);home.head(g,"Wi-Fi");
+        ok(Bitmap.loads==1 && g.homeMarks==4 && g.pinkMarks==2);
+        System.out.println("PASS / dark header pixels, TV, foreground and light theme restoration");
+    }
+    private static void layout(BiliBerry app,String keys){
+        press(app.home,"ML");
+        SettingsScreen settings=app.preferences;
+        for(char k:keys.toCharArray())ok(settings.keyChar(k,0,0));
+        settings.list.paint(new Graphics());
+        if(!keys.endsWith("\r"))settings.onClose();
+        settings.onClose();ok(app.preferences==null);
     }
     private static void cells(){
         for(int style=1;style<=3;style++){
@@ -230,7 +267,7 @@ final class GridTest {
         ok(app.job.paths.length==4);
         press(h,"jjjj");ok(value(h,"selected")==4 && value(h,"top")==3);
         ok(!h.keyChar('l',0,0));
-        press(h,"MLJJ\r");ok(value(h,"selected")==4 && value(h,"top")==0);
+        layout(app,"JJ\r");ok(value(h,"selected")==4 && value(h,"top")==0);
         ok(h.catalog()==original && app.job.paths.length==7 && new FeedLayout().style()==2);
         for(int i=0;i<6;i++)panel.cover(app.job,original.items[i].picture,new Bitmap(128,72));
         panel.paint(new Graphics());ok(app.covers.count()==6);
@@ -248,20 +285,23 @@ final class GridTest {
         app.job.complete(rows(20,0));ok(value(h,"top")==14 && value(h,"pageStart")==18);
         press(h,"  ");ok(value(h,"top")==14 && !h.catalog().more);
         press(h,"PP");ok(value(h,"top")==6 && value(h,"selected")==6);
-        press(h,"MLK");panel.paint(new Graphics());h.onClose();h.onClose();
+        layout(app,"K");
         ok(new FeedLayout().style()==2);
-        press(h,"MLK\r");ok(new FeedLayout().style()==1 && app.job.paths.length==5);
+        layout(app,"K\r");ok(new FeedLayout().style()==1 && app.job.paths.length==5);
         ok(value(h,"top")==4 && value(h,"selected")==6);
         touch(h,320,81);ok(new FeedLayout().style()==1);
         touch(h,602,30);ok("search".equals(app.opened));
-        touch(h,62,30);touch(h,240,295);touch(h,260,390);
+        touch(h,62,30);touch(h,240,74+6*36+18);
+        ok(app.preferences.list.touchEvent(new TouchEvent(240,166)));
+        ok(app.preferences.list.touchEvent(new TouchEvent(260,390)));
+        app.preferences.onClose();
         ok(new FeedLayout().style()==3 && app.covers.capacity()==27 && app.job.paths.length==10);
         for(int i=0;i<9;i++)panel.cover(app.job,h.catalog().items[i].picture,new Bitmap(128,72));
         panel.paint(new Graphics());ok(app.covers.count()==9);
         panel.navigationMovement(1,0,0,0);ok(value(h,"selected")==7);
         panel.navigationMovement(0,1,0,0);ok(value(h,"selected")==10 && value(h,"top")==9);
-        press(h,"MLKKK\r");ok(value(h,"top")==9 && app.covers.capacity()==9);
-        press(h,"MLJJJ\r");ok(new FeedLayout().style()==3 && value(h,"top")==9);
+        layout(app,"KKK\r");ok(value(h,"top")==9 && app.covers.capacity()==9);
+        layout(app,"JJJ\r");ok(new FeedLayout().style()==3 && value(h,"top")==9);
         h.onObscured();h.onExposed();panel.paint(new Graphics());
         ok(value(h,"selected")==10 && value(h,"top")==9);
         app.switchAccount(new Account(AccountTest.nav(),AccountTest.session));

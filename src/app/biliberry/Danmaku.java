@@ -71,16 +71,24 @@ final class Danmaku {
         int seconds=ms/1000;
         if(seconds<start || seconds>=start+360 || mode<1 || mode>5 || size==0)return;
         int slot=(seconds-start)*slots.length/360;
-        if(slots[slot]!=null)return;
+        int fixed=Preferences.get(Preferences.FIXED);
+        if(fixed==1 && mode>=4 || fixed==2 && mode<4 || slots[slot]!=null)return;
         String content=Item.plain(new String(text,0,size,"UTF-8"));
-        if(content.length()==0)return;
+        if(content.length()==0 || Preferences.blocked(content))return;
+        if(Preferences.get(Preferences.MERGE)!=0){
+            int reach=1+slots.length/30;
+            for(int i=Math.max(0,slot-reach);i<Math.min(slots.length,slot+reach+1);i++){
+                Item prior=slots[i];
+                if(prior!=null && Math.abs(prior.second-seconds)<=12 && prior.title.equals(content))return;
+            }
+        }
         Item item=new Item();item.second=seconds;if(slots.length==36)item.owner=VideoInfo.clock(seconds);item.title=content;
-        item.color=color;
+        item.color=color;item.dmMode=fixed==3?1:mode;
         if(live==null)slots[slot]=item;
         else live.publish(slot,item);
     }
     static Catalog playerPage(VideoInfo video,int n){
-        Catalog page=new Catalog(Catalog.DANMAKU,video.cid+"/"+video.seconds,n,120);
+        Catalog page=new Catalog(Catalog.DANMAKU,video.cid+"/"+video.seconds,n,60*(1+Preferences.get(Preferences.DENSITY)));
         page.live=new LiveSamples(page.items.length);
         return page;
     }

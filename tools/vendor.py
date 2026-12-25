@@ -31,6 +31,10 @@ def vendor(root, home, api, call, out):
             dest=w/item;dest.parent.mkdir(exist_ok=True,parents=True)
             data=re.sub(rb'(?<!["\w.])org\.bouncycastle\.',b'bbl21.bc.',data)
             data=re.sub(rb'(?<!["\w.])bcjavastub\.',b'bbl21.me.',data)
+            # RAPC partitions by package name. Put engines after the TLS package
+            # so the dispatch group stays in one COD as the UI grows. Only
+            # change the Java namespace, before compilation and preverification.
+            data=data.replace(b'bbl21.bc.crypto.engines',b'bbl21.bc.engines')
             dest.write_bytes(data);names.append(item)
         with zipfile.ZipFile(src) as z:
             for name in z.namelist():

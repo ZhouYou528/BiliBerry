@@ -15,6 +15,7 @@ final class FeedPages {
     static Catalog join(Catalog old,Catalog batch){
         int first=old.count+batch.count>LIMIT?STRIDE:0;
         Catalog c=new Catalog(batch.mode,batch.query,batch.page,old.count-first+batch.count);
+        c.sort=batch.sort;c.author=batch.author;
         c.base=old.base+first;
         c.more=batch.more;c.offset=batch.offset;
         c.count=old.count-first;

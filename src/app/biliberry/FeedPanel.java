@@ -11,12 +11,51 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private final Account owner;
     boolean profileActive(){return profile && owner!=null && owner==app.account && !owner.expired();}
     private final int scope;
-    private static final String[] MAIN={"稍后再看","账号","搜索视频","观看历史","检查更新","首页布局   ›","高级选项   ›","弹幕样式   ›","退出应用"};
+    private static final String[] MAIN={"稍后再看","账号","搜索视频","观看历史","检查更新","发现   ·   分区、排行、热搜","设置","离线视频","高级选项   ›","退出应用"};
     private static final String[] ADVANCED={"运行日志","离线自检","联网测试"};
     private static final String[] EXPLANATIONS={"查看或导出本机记录","检查连接组件，无需联网","通过 Wi-Fi 加载测试视频详情"};
-    private static final String MAIN_KEYS="oisyulad",ADVANCED_KEYS="ltw";
-    private boolean advanced,layouts;
-    private final FeedLayout layout;
+    private static final String MAIN_KEYS="oisyuezxa",ADVANCED_KEYS="ltw";
+    private boolean advanced,sorting;
+    private int order;
+    private Account commentReader;
+    private boolean canReadSigned(){
+        return comments && !danmaku && app.account!=null && !app.account.expired();
+    }
+    private void clearReader(){
+        int page=current==null?1:current.page;
+        commentReader=null;cancel();current=pending=failed=null;reading=false;lines=null;
+        request(scope,aid,page);
+    }
+    boolean publicList(){return Catalog.discoveryList(scope);}
+    private Catalog batch(int mode,String query,int number){
+        Catalog page=new Catalog(mode,query,number);
+        if(page.discussion())page.signedDiscussion=canReadSigned() && commentReader==app.account;
+        if(mode==Catalog.PUBLIC_POSTS || mode==Catalog.POSTS && aid.length()>0)page.author=aid;
+        if(mode==Catalog.SEARCH || Catalog.uploads(mode))page.sort=order;
+        return page;
+    }
+    void search(String term){order=0;request(Catalog.SEARCH,term,1);}
+    private String[] orders(){return scope==Catalog.HOT?Discovery.SEARCH:Discovery.UPLOAD;}
+    private void sort(){
+        if(pending!=null || failed!=null || current==null || reading)return;
+        moreKeys=false;menuOpen=sorting=true;advanced=false;
+        option=current.sort;stopWarm();invalidate();
+    }
+    boolean discoveryKey(char k){
+        if(menuOpen || reading)return false;
+        if(k=='t' && (mode()==Catalog.SEARCH || Catalog.uploads(scope))){sort();return true;}
+        if(people){
+            if(k!='u')return false;
+        }else if(k!='a' || mode()!=Catalog.SEARCH)return false;
+        if(current!=null && failed==null && pending==null){
+            if(people){
+                if(current.count>0)app.browse(Catalog.CARD,current.items[selected].entryId);
+            }else app.browse(Catalog.USERS,current.query);
+        }
+        return true;
+    }
+    final FeedLayout layout;
+    private int styleOnHide;
     private GridView grid;
     private int pageStart,hotStart,target=-1,fillLeft;
     private boolean searchPaint,historyDirty;
@@ -27,8 +66,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
             request(Catalog.HISTORY,"",1);
     }
     private int hotStyle;
-    private boolean windowed(Catalog c){return (!child || profile) && c!=null && c.mode!=Catalog.FOLDERS;}
-    private int style(){return windowed(current) && layout!=null?layout.style():0;}
+    private boolean windowed(Catalog c){return (!child || profile || publicList()) && c!=null && c.mode!=Catalog.FOLDERS;}
+    private int style(){return windowed(current) && layout!=null && current.mode!=Catalog.DYNAMIC?layout.style():0;}
     private int visible(){return FeedLayout.size(style());}
     private void align(){
         if(windowed(current))top=FeedPages.top(current,pageStart,visible());
@@ -52,25 +91,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
         position(start,focus);
         remember();invalidate();covers();
     }
-    private void applyLayout(int choice){
-        layouts=menuOpen=advanced=moreKeys=false;
-        if(grid!=null)grid.clear();
-        boolean saved=layout.select(choice);
-        if(!saved)notice="存储不可用，布局仅本次生效";
-        else if(mode()==Catalog.FOLDERS)notice="布局已保存，打开收藏夹即可查看";
-        else if(failed==null)notice="";
-        if(windowed(current)){
-            int focus=current.base+selected;
-            position(FeedPages.start(focus,visible()),focus);
-            if(pending==null && failed==null){showWindow(pageStart,focus,3);return;}
-        }
-        if(pending==null && failed==null)covers();
-        invalidate();
-    }
     private int afterLogin=-1,cursorMode=-1;
     private static final String[] GUEST={"热门","搜索","历史","登录"};
-    private static final String[] MEMBER={"推荐","动态","热门","收藏"};
-    private static final int[] TABS={Catalog.RECOMMEND,Catalog.DYNAMIC,Catalog.HOT,Catalog.FOLDERS};
     private Catalog folders;
     private String accountNotice="";
     void accountNotice(String value){accountNotice=value;message(value);}
@@ -94,18 +116,18 @@ final class FeedPanel extends BerryField implements FeedTarget {
     private int lineCount,lineTop;
     FeedPanel(BiliBerry a,Home h,int mode,String id){
         app=a;screen=h;aid=id;scope=mode;child=id!=null;
-        profile=Catalog.profile(mode);people=Catalog.people(mode);posts=mode==Catalog.POSTS;
+        profile=Catalog.profile(mode);people=Catalog.people(mode);posts=mode==Catalog.POSTS || mode==Catalog.PUBLIC_POSTS;
         owner=profile?a.account:null;
-        layout=child && mode!=Catalog.UPLOADS?null:new FeedLayout();
+        layout=child && !Catalog.videoList(mode)?null:new FeedLayout();
         danmaku=mode==Catalog.DANMAKU;
         comments=danmaku || mode==Catalog.COMMENTS || mode==Catalog.THREAD;
         picker=mode==Catalog.FOLDERS;related=mode==Catalog.RELATED;
     }
-    private int first(){return app.account==null?Catalog.HOT:Catalog.RECOMMEND;}
+    private int first(){return app.account==null?Catalog.HOT:Preferences.first();}
     void login(){menuOpen=false;invalidate();app.login();}
     void resetFeed(){
         if(grid!=null)grid.clear();
-        pageStart=hotStart=0;target=-1;
+        pageStart=hotStart=order=0;target=-1;sorting=false;
         moreKeys=false;cancel();current=hot=pending=failed=folders=null;accountNotice="";
         cursors=null;folderName="";selected=top=0;
         int initial=app.account!=null && afterLogin>=0?afterLogin:first();afterLogin=-1;
@@ -121,6 +143,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     }
     void resume(){
         if(shown || app.background)return;shown=true;
+        if(commentReader!=null && (!canReadSigned() || commentReader!=app.account)){clearReader();return;}
         if(profile && !profileActive()){expired();return;}
         if(app.account==null)afterLogin=-1;
         if(picker && app.account==null){
@@ -129,7 +152,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(historyDirty && mode()==Catalog.HISTORY){
             request(Catalog.HISTORY,"",1);return;
         }
-        if(pending==null && current!=null && revision!=app.savedRevision() && (current.mode==Catalog.LATER ||
+        if(pending==null && current!=null && revision!=app.savedRevision() && (current.mode==Catalog.FOLLOWING || current.mode==Catalog.FANS || current.mode==Catalog.LATER ||
             current.mode==Catalog.FOLDERS || current.mode==Catalog.FAVORITES || current.discussion())){
             revision=app.savedRevision();request(current.mode,current.query,windowed(current)?1:current.page);return;
         }
@@ -137,9 +160,16 @@ final class FeedPanel extends BerryField implements FeedTarget {
             load(pending.mode,pending.query,pending.page,target,fillLeft);
         }
         else if(current==null && failed==null && (child || !app.restoring()))request(child?scope:first(),child?aid:"",1);
-        else covers();
+        else if(failed==null && windowed(current) && styleOnHide!=style()){
+            // The settings screen can change the layout while the feed is suspended.
+            int focus=current.base+selected;
+            showWindow(FeedPages.start(focus,visible()),focus,3);
+        }else covers();
     }
-    void suspend(){shown=false;cancel();if(grid!=null)grid.clear();}
+    void suspend(){
+        if(shown)styleOnHide=style();
+        shown=false;cancel();if(grid!=null)grid.clear();
+    }
     private void expired(){
         cancel();current=pending=failed=null;lines=cursors=null;reading=false;
         message("登录已失效，请返回首页重新扫码");
@@ -191,9 +221,9 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         Catalog batch=warmBatch;
         FeedTask reuse=focus>=0 && batch!=null && batch.mode==mode && batch.page==number &&
-            batch.query.equals(query)?promote():null;
-        moreKeys=false;remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=advanced=layouts=false;
-        pending=reuse!=null?batch:new Catalog(mode,query,number);
+            batch.query.equals(query) && batch.sort==order?promote():null;
+        moreKeys=false;remember();cancel();failed=null;pending=null;notice="";reading=false;lines=null;menuOpen=advanced=sorting=false;
+        pending=reuse!=null?batch:batch(mode,query,number);
         target=focus;fillLeft=budget;searchPaint=false;
         invalidate();
         if(!shown)return;
@@ -235,6 +265,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         if(who!=job)return;
         job=null;
+        if(commentReader!=null && (!canReadSigned() || commentReader!=app.account)){clearReader();return;}
         // The user may have turned the page after a low-memory skip was queued.
         if("low memory".equals(error)){
             app.covers.around(current,top,visible(),false);
@@ -248,6 +279,10 @@ final class FeedPanel extends BerryField implements FeedTarget {
             return;
         }
         pending=null;
+        if(error!=null && c.signedDiscussion && current!=null && !current.signedDiscussion &&
+            !error.equals("API -101") && !error.equals("HTTP 401")){
+            commentReader=null;message("账号读取失败，保留公开评论");covers();return;
+        }
         if(error!=null){
             if(c.personal() && (error.equals("API -101") || error.equals("HTTP 401"))){
                 app.switchAccount(null);
@@ -257,6 +292,10 @@ final class FeedPanel extends BerryField implements FeedTarget {
             }
             failed=c;
             message("API 22115".equals(error) || "API 22118".equals(error)?"该列表因隐私设置不可见":
+                "API -799".equals(error)?"请求过于频繁，请稍后按 R 重试":
+                (scope==Catalog.PUBLIC_POSTS || scope==Catalog.PUBLIC_VIDEOS) &&
+                    ("API -352".equals(error)||"HTTP 412".equals(error)||"API -101".equals(error))?
+                    "访客访问受限，返回空间按 F 登录或稍后重试":
                 "API -352".equals(error)?"B 站暂未允许访问，请稍后按 R 重试":
                 "HTTP 412".equals(error)?"B 站未接受请求 (412)，请稍后重试":
                 error.startsWith("API ")?error+"   服务暂不可用，按 R 重试":
@@ -265,7 +304,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         cursor(c);
         if(c.mode!=Catalog.FAVORITES){folders=null;folderName="";}
-        if(!windowed(c) && !danmaku && !c.personal() && c.count==0 && c.page>1 && current!=null){
+        if(!windowed(c) && !danmaku && !Catalog.personal(c.mode) && c.count==0 && c.page>1 &&
+            current!=null && current.signedDiscussion==c.signedDiscussion){
             current.more=false;message("已到最后一页");return;
         }
         revision=app.savedRevision();
@@ -282,12 +322,18 @@ final class FeedPanel extends BerryField implements FeedTarget {
             }
             if(c.mode==Catalog.SEARCH){
                 searchPaint=true;
-                if(c.page==1)menuOpen=advanced=layouts=reading=moreKeys=false;
+                if(c.page==1)menuOpen=advanced=reading=moreKeys=false;
             }
             showWindow(FeedPages.start(focus,visible()),focus,fillLeft);
             return;
         }
         current=c;selected=top=pageStart=0;
+        if(c.discussion()){
+            int places=0;
+            for(int i=0;i<c.count;i++)if(c.items[i].location.length()>0)places++;
+            LogBook.note("COMMENTS "+(c.signedDiscussion?"account":"public")+" location "+places+"/"+c.count);
+            if(c.signedDiscussion && places==0 && c.count>0)notice="本页未返回 IP 属地";
+        }
         invalidate();covers();
     }
     public void cover(FeedTask who,String path,Bitmap image){
@@ -300,7 +346,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             return;
         }
         if(who!=job)return;
-        if(Item.avatar(path) && !people){
+        if(Item.avatar(path) && !people && !comments){
             if(app.account!=null && app.account.face.equals(path))app.avatar=image;
         }else{
             app.covers.put(path,image,current,top);
@@ -315,7 +361,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         paths[count]=path;return count+1;
     }
     private void covers(){
-        if(comments || picker || !shown || current==null || pending!=null || menuOpen)return;
+        if(danmaku || picker || !shown || current==null || pending!=null || menuOpen)return;
         align();
         int style=style(),size=FeedLayout.size(style);
         FeedTask reuse=warm!=null && warmBatch==null && warmTop==top && warmSize==size?promote():null;
@@ -359,10 +405,10 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(app.covers.capacity()<size*3 || (current.count<=size && !current.more))return;
         int start=related?selected:pageStart-current.base;
         try{
-            if(step==0 && windowed(current) && current.more && start+size<=current.count &&
+            if(step==0 && windowed(current) && !Catalog.uploads(current.mode) && !posts && current.more && start+size<=current.count &&
                 start+2*size>current.count){
                 boolean cursor=Catalog.cursor(current.mode);
-                warmBatch=new Catalog(current.mode,cursor?current.offset:current.query,current.page+1);
+                warmBatch=batch(current.mode,cursor?current.offset:current.query,current.page+1);
                 warm=new FeedTask(app,this,warmBatch,null);
                 warm.prefetch();return;
             }
@@ -397,6 +443,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(child)return;
         menuOpen=false;moreKeys=false;
         if(which==1){app.search();return;}
+        order=0;
         if(which==Catalog.HOT && hot!=null){
             folders=null;folderName="";cursors=null;
             cancel();pending=null;failed=null;notice="";
@@ -413,7 +460,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(menuOpen){menu();return true;}
         if(reading){reading=false;lines=null;invalidate();return true;}
         if((pending!=null || failed!=null) && current!=null){
-            cancel();pending=null;failed=null;notice="";invalidate();covers();return true;
+            if(current.discussion() && !current.signedDiscussion)commentReader=null;
+            cancel();pending=null;failed=null;order=current.sort;notice="";invalidate();covers();return true;
         }
         if(!child && mode()==Catalog.FAVORITES && folders!=null){
             cancel();current=folders;folders=null;folderName="";
@@ -422,13 +470,14 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(!child && mode()!=first()){tab(first());return true;}
         return false;
     }
-    private int mode(){return pending!=null?pending.mode:failed!=null?failed.mode:current!=null?current.mode:scope;}
+    int mode(){return pending!=null?pending.mode:failed!=null?failed.mode:current!=null?current.mode:scope;}
     void menu(){
+        if(sorting){sorting=menuOpen=false;invalidate();if(job==null)covers();return;}
         if(child)return;
-        if(menuOpen && (advanced || layouts)){
-            option=advanced?6:5;advanced=layouts=false;invalidate();return;
+        if(menuOpen && advanced){
+            option=MAIN_KEYS.indexOf('a');advanced=false;invalidate();return;
         }
-        advanced=layouts=false;
+        advanced=false;
         moreKeys=false;menuOpen=!menuOpen;option=0;invalidate();
         if(menuOpen)stopWarm();
         if(!menuOpen && job==null)covers();
@@ -437,7 +486,11 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(!menuOpen)return false;
         if(k==27)return back();
         if(k=='m'){menu();return true;}
-        if(layouts){if(k=='l'){option=(option+1)%FeedLayout.LABEL.length;invalidate();}return true;}
+        if(sorting)return true;
+        // Keep the former shortcuts, but route them through Settings.
+        if(!advanced && (k=='l' || k=='d')){
+            menuOpen=false;invalidate();app.settings(k=='l'?'l':'t');return true;
+        }
         int index=(advanced?ADVANCED_KEYS:MAIN_KEYS).indexOf(k);
         if(index>=0){option=index;choose();}
         return true;
@@ -451,25 +504,36 @@ final class FeedPanel extends BerryField implements FeedTarget {
     void choose(){
         if(profile && !profileActive()){expired();return;}
         if(menuOpen){
+            if(sorting){
+                if(current.sort==option){menu();return;}
+                order=option;request(current.mode,current.query,1);return;
+            }
             if(advanced){diagnostic();return;}
-            if(layouts){applyLayout(option);return;}
-            if(option==5){layouts=true;option=layout.style();invalidate();return;}
-            if(option==6){advanced=true;option=0;invalidate();return;}
-            if(option==7){app.playerSettings();return;}
+            char action=option<MAIN_KEYS.length()?MAIN_KEYS.charAt(option):0;
+            if(action=='a'){advanced=true;option=0;invalidate();return;}
             menuOpen=false;invalidate();
-            if(option==0)tab(Catalog.LATER);
-            else if(option==1)login();
-            else if(option==2)app.search();
-            else if(option==3)tab(Catalog.HISTORY);
-            else if(option==4)app.updates();
-            else screen.leave();
+            switch(action){
+                case 'o':tab(Catalog.LATER);break;
+                case 'i':login();break;
+                case 's':app.search();break;
+                case 'y':tab(Catalog.HISTORY);break;
+                case 'u':app.updates();break;
+                case 'e':app.browse(Catalog.EXPLORE,"");break;
+                case 'z':app.settings((char)0);break;
+                case 'x':app.downloads(null);break;
+                case 0:screen.leave();break;
+            }
             return;
         }
         if(reading){back();return;}
         if(failed!=null){retry();return;}
         if(pending!=null || current==null || current.count==0)return;
-        if(people){app.browse(Catalog.UPLOADS,current.items[selected].entryId);return;}
-        if(comments || (posts && !hasVideo())){expand();return;}
+        if(people){app.browse(scope==Catalog.USERS?Catalog.CARD:Catalog.UPLOADS,current.items[selected].entryId);return;}
+        if(scope==Catalog.LIBRARY){
+            String id=current.items[selected].entryId;
+            app.browse(id.charAt(0)=='s'?Catalog.SEASON:Catalog.SERIES,aid+"/"+id.substring(1));return;
+        }
+        if(comments || (isPost() && !hasVideo())){expand();return;}
         if(picker){action('a');return;}
         if(related){app.chooseRelated(screen,current.items[selected]);return;}
         remember();Item item=current.items[selected];
@@ -481,7 +545,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
     }
     void thread(){
         if(pending!=null || failed!=null || current==null || current.count==0)return;
-        if(posts && profileActive()){
+        if(isPost() && (!profile || profileActive())){
             Item post=current.items[selected];
             if(post.bv.length()>0)app.network(false,post.bv,post.picture,"",0);
             return;
@@ -492,10 +556,38 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(item.rpid.length()>0)app.browse(Catalog.THREAD,aid+"/"+item.rpid);
         else message("此评论暂无回复编号");
     }
+    private boolean isPost(){return posts || mode()==Catalog.DYNAMIC;}
+    private boolean readOnly(){return comments && !danmaku && aid!=null && aid.indexOf(':')>=0;}
+    private Item focusItem(){
+        return pending==null && failed==null && current!=null && selected>=0 && selected<current.count?current.items[selected]:null;
+    }
+    boolean communityKey(char k){
+        if(menuOpen || profile && !profileActive())return false;
+        if(k=='i' && canReadSigned()){
+            if(pending==null && !reading){
+                if(commentReader!=null){clearReader();return true;}
+                commentReader=app.account;
+                request(scope,aid,current==null?1:current.page);
+            }
+            return true;
+        }
+        Item item=focusItem();
+        if(item==null)return false;
+        if(k=='z' && item.photos!=null){app.photos(item.photos);return true;}
+        if(!isPost())return false;
+        if(k=='w'){action(k);return true;}
+        if(k=='t'){thread();return true;}
+        if(k!='c')return false;
+        if(item.discussion.length()>0)app.browse(Catalog.COMMENTS,item.discussion);
+        else message("未提供此动态的评论区");
+        return true;
+    }
     void action(char k){
+        if(Preferences.youth() && comments && (k=='a' || k=='w')){message("青少年模式已限制发表和回复");return;}
+        if(readOnly())return;
         if(pending!=null || failed!=null || current==null)return;
         Item item=current.count==0?null:current.items[selected];
-        if(posts && k=='w' && !reading && item!=null && profileActive()){
+        if(isPost() && k=='w' && !reading && item!=null && (!profile || profileActive())){
             expand();
         }else if(picker && item!=null && (k=='a' || k=='x')){
             app.write(k=='a'?Change.ADD:Change.REMOVE,aid,item.folder,"",item.title);
@@ -568,40 +660,58 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         else if(reading){
             if(y<95)back();
-            else if(y>=441){if(danmaku || posts){if(x<300 && (!posts || hasVideo()))thread();else back();}else if(x<300)thread();else action('a');}
+            else if(y>=441){
+                String keys=readingKeys();
+                if(tapLabel(keys,"Z 图片",x,'z') || tapLabel(keys,"C 评论",x,'c') ||
+                    tapLabel(keys,"A 回复",x,'a') || tapLabel(keys,"T 视频",x,'t') ||
+                    tapLabel(keys,"T 楼中楼",x,'t') || tapLabel(keys,"T 从这里播放",x,'t'))return true;
+                back();
+            }
             else moveText(y<260?-8:8);
         }
         else if(y<61){
-            if(child)screen.onClose();
+            if(canReadSigned() && x>=390)communityKey('i');
+            else if(child)screen.onClose();
             else if(app.account!=null && x>=accountStart())login();else if(x>=223)app.search();else menu();
         }else if(y<111){
             if(x>=498)next(x<568?-1:1);
             else if(!child && mode()==Catalog.SEARCH){
-                if(x<163)back();else if(x<304)app.search();
+                if(x<93)back();else if(x<193)discoveryKey('a');else if(x<321)sort();
             }
+            else if(Catalog.uploads(scope) && x<300)sort();
+            else if(people && x<300)discoveryKey('u');
             else if(posts && x<310){
                 if(x<160)choose();
                 else if(hasVideo())action('w');
             }
             else if(danmaku && x<310)thread();
-            else if(comments && x<300){if(x<150)thread();else action(scope==Catalog.THREAD?'a':'w');}
+            else if(comments && x<300){if(x<150 && scope!=Catalog.THREAD)thread();else if(readOnly())choose();else action(scope==Catalog.THREAD?'a':'w');}
             else if(picker && x<300)action(x<150?'a':'x');
             else if(!child && mode()==Catalog.LATER && x>=345 && x<418)removeLater();
             else if(!child && x<298){
                 int which=Math.max(0,(x-5)/74);
                 if(app.account==null && which==3)login();
-                else tab(app.account==null?which:TABS[which]);
+                else if(app.account==null)tab(which);
+                else if(Preferences.tab(which)>=0)tab(Preferences.tab(which));
             }
         }else if(y>=441){
             if(failed!=null)retry();
             else if(upgrade.length()>0 && notice.length()==0)app.updates();
-            else next(x<320?-1:1);
+            else if(isPost() && !moreKeys && notice.length()==0 && x<460){
+                String keys=keysForPage();
+                if(!tapLabel(keys,"Z 图片",x,'z') && !tapLabel(keys,"C 评论",x,'c') && !tapLabel(keys,"W 全文",x,'w'))choose();
+            }else next(x<320?-1:1);
         }
         else if(failed!=null)retry();
         else if(pending==null && current!=null){
             int cell=style()==0?(y-111)/110:FeedLayout.hit(style(),x,y,current.count-top);
             int index=top+cell;
-            if(cell>=0 && index<current.count){selected=index;invalidate();choose();}
+            if(cell>=0 && index<current.count){
+                selected=index;invalidate();
+                if((comments || isPost()) && current.items[index].photos!=null &&
+                    ((x>=365 && (y-111)%110<37) || isPost() && x<160 && !hasVideo()))communityKey('z');
+                else choose();
+            }
         }
         return true;
     }
@@ -632,49 +742,60 @@ final class FeedPanel extends BerryField implements FeedTarget {
         DIVIDER=0xECECF0,ROSE=0xDD3769,WASH=0xFFF1F5;
     private void pill(Graphics g,int x,int y,int w,int h,int color){
         int r=Math.min(w,h);
-        g.setColor(color);g.fillRoundRect(x,y,w,h,r,r);
+        g.setColor(Pink.tone(color));g.fillRoundRect(x,y,w,h,r,r);
     }
     private int accountStart(){
         return getWidth()-20-49-Math.min(128,small.getAdvance(app.account.name));
     }
     private boolean hasVideo(){
-        return posts && pending==null && failed==null && current!=null && current.count>0 &&
+        return isPost() && pending==null && failed==null && current!=null && current.count>0 &&
             current.items[selected].bv.length()>0;
     }
     private String profileTitle(){
         return scope==Catalog.FOLLOWING?"我的关注":scope==Catalog.FANS?"我的粉丝":
-            posts?"我的动态":aid.length()==0?"我的投稿":"TA 的投稿";
+            posts?(aid.length()>0?"TA 的动态":"我的动态"):aid.length()==0?"我的投稿":"TA 的投稿";
     }
     private void header(Graphics g){
         int w=getWidth();
         rect(g,0,0,w,getHeight(),Pink.WHITE);
-        if(menuOpen && (advanced || layouts)){
+        if(sorting){head(g,scope==Catalog.HOT?"搜索排序":"投稿排序");return;}
+        if(menuOpen && advanced){
             rect(g,0,0,w,62,Pink.MAIN);
-            text(g,layouts?"‹  首页布局":"‹  高级选项",20,16,400,brand,Pink.INK);
-            right(g,"v"+BiliBerry.VERSION,w-24,20,small,Pink.INK);return;
+            text(g,"‹  高级选项",20,16,400,brand,0x3F1D31);
+            right(g,"v"+BiliBerry.VERSION,w-24,20,small,0x3F1D31);return;
         }
         if(child){
             rect(g,0,0,w,62,Pink.MAIN);
+            if(publicList()){
+                String title=scope==Catalog.USERS?"搜索 UP 主":scope==Catalog.REGION?Discovery.zone(aid)+"新作":
+                    scope==Catalog.RANK?"全站排行榜":scope==Catalog.LIBRARY?"合集与系列":
+                    scope==Catalog.SEASON?"合集视频":scope==Catalog.SERIES?"系列视频":posts?"个人动态":"视频投稿";
+                text(g,"‹  "+title,20,13,300,brand,0x3F1D31);
+                String label=scope==Catalog.USERS?aid:scope==Catalog.REGION?"最新投稿":
+                    scope==Catalog.RANK?"综合榜":"UID "+(aid.indexOf('/')<0?aid:aid.substring(0,aid.indexOf('/')));
+                int left=Math.max(320,w-24-small.getAdvance(label));
+                text(g,label,left,19,w-left-22,small,0x3F1D31);return;
+            }
             if(profile){
-                text(g,"‹  "+profileTitle(),20,13,300,brand,Pink.INK);
+                text(g,"‹  "+profileTitle(),20,13,300,brand,0x3F1D31);
                 if(profileActive()){
-                    String name=scope==Catalog.UPLOADS && aid.length()>0?
+                    String name=posts && aid.length()>0?"UID "+aid:scope==Catalog.UPLOADS && aid.length()>0?
                         (current!=null && current.count>0 && current.items[0].owner.length()>0?
                         current.items[0].owner:"UID "+aid):owner.name;
                     int x=Math.max(324,w-24-small.getAdvance(name));
-                    text(g,name,x,19,w-x-22,small,Pink.INK);
+                    rawText(g,name,x,19,w-x-22,small,0x3F1D31);
                 }
                 return;
             }
-            text(g,danmaku?"‹  轻弹幕":related?"‹  相关推荐":picker?"‹  选择收藏夹":scope==Catalog.THREAD?"‹  楼中楼":"‹  视频评论",20,13,340,brand,Pink.INK);
-            right(g,danmaku?"每 6 分钟一段":related?"视频":picker?"账号收藏":scope==Catalog.THREAD?"全部回复":"热门评论",w-24,19,small,Pink.INK);
+            text(g,danmaku?"‹  轻弹幕":related?"‹  相关推荐":picker?"‹  选择收藏夹":scope==Catalog.THREAD?"‹  楼中楼":readOnly()?"‹  动态评论":"‹  视频评论",20,13,340,brand,0x3F1D31);
+            right(g,canReadSigned() && !reading?(commentReader==null?"I  用账号读取":"I  切回公开"):danmaku?"每 6 分钟一段":related?"视频":picker?"账号收藏":scope==Catalog.THREAD?"全部回复":"热门评论",w-24,19,small,0x3F1D31);
             return;
         }
         drawBrand(g,false);
         int end=app.account==null?w-30:accountStart()-28;
         int searchTop=13;
         pill(g,223,searchTop,end-223,42,FAINT);
-        g.setColor(MUTED);
+        g.setColor(Pink.tone(MUTED));
         g.drawRoundRect(239,searchTop+11,16,16,16,16);g.drawRoundRect(240,searchTop+12,14,14,14,14);
         g.drawLine(253,searchTop+25,260,searchTop+32);g.drawLine(253,searchTop+24,260,searchTop+31);
         Catalog c=pending!=null?pending:failed!=null?failed:current;
@@ -688,24 +809,29 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(app.account!=null){
             int x=accountStart();
             ProfilePanel.avatar(this,g,app.account,app.avatar,x,12);
-            text(g,app.account.name,x+49,20,w-x-69,small,INK);
+            rawText(g,app.account.name,x+49,20,w-x-69,small,INK);
         }
     }
     private void bar(Graphics g){
-        if(hasVideo()){
+        if(child && hasVideo()){
             text(g,"回车  视频详情",22,75,135,small,ROSE);
             text(g,"W  全文",176,75,125,small,MUTED);
-        }else if(profile)text(g,people?"回车  查看投稿":posts?"回车  查看全文":"最新发布",22,75,275,small,MUTED);
-        else if(child)text(g,danmaku?"T  从选中时间播放":related?"回车打开视频":picker?"回车  收藏       X  移出":scope==Catalog.THREAD?
+        }else if(Catalog.uploads(scope))text(g,"T   排序  ·  "+Discovery.UPLOAD[order]+"  ›",22,75,288,small,ROSE);
+        else if(people)text(g,scope==Catalog.USERS?"回车  查看空间":"U  空间     回车  投稿",22,75,286,small,ROSE);
+        else if(posts)text(g,"回车  查看全文",22,75,272,small,MUTED);
+        else if(publicList())text(g,scope==Catalog.LIBRARY?"回车  查看视频":"回车  视频详情",22,75,275,small,MUTED);
+        else if(child)text(g,danmaku?"T  从选中时间播放":related?"回车打开视频":picker?"回车  收藏       X  移出":readOnly()?(scope==Catalog.THREAD?"回车  全文":"T  楼中楼     回车  全文"):scope==Catalog.THREAD?
             "回车  全文       A  回复":"T  楼中楼       W  写评论",22,75,300,small,MUTED);
         else if(mode()==Catalog.SEARCH){
-            text(g,"‹  搜索结果",20,73,139,key,ROSE);
-            text(g,"S  换关键词",172,75,130,meta,MUTED);
+            text(g,"‹  视频",20,75,72,small,ROSE);
+            text(g,"A  UP 主",101,75,90,meta,MUTED);
+            text(g,"T  "+Discovery.SEARCH[order]+" ›",199,75,119,meta,ROSE);
         }else for(int i=0;i<4;i++){
             int x=20+i*74;
             int active=mode()==Catalog.FAVORITES?Catalog.FOLDERS:mode();
-            boolean member=app.account!=null,on=(member?TABS[i]:i)==active;
-            text(g,(member?MEMBER:GUEST)[i],x,73,72,on?key:small,on?ROSE:MUTED);
+            boolean member=app.account!=null,on=(member?Preferences.tab(i):i)==active;
+            if(member && Preferences.tab(i)<0)continue;
+            text(g,member?Preferences.NAMES[Preferences.tabIndex(i)]:GUEST[i],x,73,72,on?key:small,on?ROSE:MUTED);
             if(on)pill(g,x+2,103,38,5,Pink.MAIN);
         }
         Catalog c=pending!=null?pending:failed!=null?failed:current;
@@ -727,7 +853,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 boolean enabled=paged?(i==0?pageStart>c.base:FeedPages.more(c,pageStart,visible())):
                     related?(i==0?selected>0:selected+1<c.count):i==0?c.page>1:c.more;
                 if(pending!=null || failed!=null)enabled=false;
-                g.setColor(enabled?INK:0xBCBAC4);
+                g.setColor(Pink.tone(enabled?INK:0xBCBAC4));
                 for(int j=0;j<3;j++){
                     int m=x+17+j+(i==0?0:7),o=m+(i==0?7:-7);
                     g.drawLine(m,85,o,78);g.drawLine(m,85,o,92);
@@ -739,46 +865,61 @@ final class FeedPanel extends BerryField implements FeedTarget {
         int x=23;Bitmap image=app.covers.get(item.picture);
         if(image!=null)g.drawBitmap(x,y,128,72,image,0,0);
         else{
-            g.setColor(0xF8E8EF);g.fillRoundRect(x,y,128,72,12,12);
+            g.setColor(Pink.tone(0xF8E8EF));g.fillRoundRect(x,y,128,72,12,12);
             text(g,rank<10?"0"+rank:""+rank,x+12,y+12,94,brand,0xBC7891);
         }
         if(item.time.length()>0){
             int tw=badge.getAdvance(item.time)+12;
-            g.setColor(0x332B36);g.fillRoundRect(x+124-tw,y+47,tw,21,7,7);
+            g.setColor(Pink.tone(0x332B36));g.fillRoundRect(x+124-tw,y+47,tw,21,7,7);
             text(g,item.time,x+130-tw,y+48,tw,badge,Pink.WHITE);
         }
     }
     private void row(Graphics g,int n,int y){
         Item item=current.items[n];boolean chosen=selected==n;
-        boolean postCover=posts && item.bv.length()>0 && item.picture.length()>0;
-        int w=getWidth(),x=people?84:comments || picker || posts && !postCover?25:166,max=w-x-26;
+        boolean posts=isPost();
+        boolean postCover=posts && item.picture.length()>0;
+        int w=getWidth(),x=people || comments && !danmaku?84:comments || picker || posts && !postCover?25:166,max=w-x-26;
         if(chosen){
-            g.setColor(WASH);g.fillRoundRect(10,y+3,w-20,104,18,18);
+            g.setColor(Pink.tone(WASH));g.fillRoundRect(10,y+3,w-20,104,18,18);
             pill(g,10,y+21,5,68,Pink.MAIN);
         }else rect(g,x,y+109,max,1,DIVIDER);
         if(people){
             ProfilePanel.avatar(this,g,item.title,app.covers.get(item.picture),27,y+33);
-            text(g,item.title,x,y+10,max-100,key,INK);
+            rawText(g,item.title,x,y+10,max-Math.max(100,meta.getAdvance(item.stat)+15),key,INK);
             if(item.stat.length()>0)right(g,item.stat,w-28,y+13,meta,ROSE);
             text(g,"UID "+item.entryId,x,y+42,max,meta,MUTED);
-            text(g,item.owner.length()>0?"暂无签名":item.owner,x,y+68,max,small,MUTED);
+            rawText(g,item.owner.length()>0?"暂无签名":item.owner,x,y+68,max,small,MUTED);
             return;
         }
         if(!comments && !picker && (!posts || postCover))picture(g,item,1+n+(windowed(current)?current.base:(current.page-1)*current.items.length),y+19);
         if(comments || posts){
-            text(g,item.owner,x,y+9,w-239,small,ROSE);
-            right(g,item.time+"   "+item.stat,w-25,y+10,meta,MUTED);
+            if(comments && !danmaku)ProfilePanel.avatar(this,g,item.owner,app.covers.get(item.picture),27,y+14);
+            String stats=(item.photos==null?"":"Z 图 "+item.photos.count+"   ")+item.time+"   "+item.stat;
+            int left=x;
+            if(item.pinned){
+                g.setColor(Pink.tone(Pink.MAIN));g.fillRoundRect(x,y+10,48,24,8,8);
+                text(g,"置顶",x+7,y+11,40,meta,Pink.INK);left+=56;
+            }
+            int end=w-38-meta.getAdvance(stats);
+            int ownerEnd=end;
+            if(item.location.length()>0 && end-left>=156){
+                int room=Math.min(meta.getAdvance(item.location)+4,Math.min(175,end-left-84));
+                int place=Math.min(end-room,left+small.getAdvance(item.owner)+14);
+                text(g,item.location,place,y+12,end-place,meta,MUTED);ownerEnd=place-10;
+            }
+            rawText(g,item.owner,left,y+9,Math.max(1,ownerEnd-left),small,ROSE);
+            right(g,stats,w-25,y+10,meta,MUTED);
         }
         String title=item.title;
         if(item.titleBreak==0)item.titleBreak=fit(body,title,0,max);
         int cut=item.titleBreak;
         int yy=y+(comments || posts?37:12);
-        text(g,title.substring(0,cut),x,yy,max,body,INK);
-        if(cut<title.length())text(g,title.substring(cut,Math.min(title.length(),cut+100)),x,yy+27,max,body,INK);
+        rawText(g,title.substring(0,cut),x,yy,max,body,INK);
+        if(cut<title.length())rawText(g,title.substring(cut,Math.min(title.length(),cut+100)),x,yy+27,max,body,INK);
         if(!comments && !posts){
             String stat=item.stat;
             int reserved=meta.getAdvance(stat);
-            text(g,item.owner,x,y+73,max-reserved-12,meta,MUTED);
+            rawText(g,item.owner,x,y+73,max-reserved-12,meta,MUTED);
             if(stat.length()>0)right(g,stat,w-26,y+73,meta,MUTED);
         }
     }
@@ -786,22 +927,37 @@ final class FeedPanel extends BerryField implements FeedTarget {
         int w=getWidth();rect(g,0,442,w,1,DIVIDER);
         text(g,s,22,451,w-37,meta,notice.length()==0?MUTED:ROSE);
     }
+    private boolean tapLabel(String keys,String label,int x,char k){
+        int start=keys.indexOf(label);
+        if(start<0)return false;
+        int left=22+meta.getAdvance(keys.substring(0,start));
+        if(x<left-5 || x>left+meta.getAdvance(label)+5)return false;
+        if(k=='t')thread();
+        else if(k=='a')action(k);
+        else return communityKey(k);
+        return true;
+    }
     private String keysForPage(){
-        if(moreKeys)return app.account==null?"H 热门  I 登录  S 搜索  Y 历史  M → L 布局  U 更新  Q 返回":
-            "G 推荐 D 动态 H 热门 F 收藏 I 我的 O 稍后 Y 历史 M → L 布局 Q 返回";
+        if(moreKeys)return app.account==null?"E 发现  H 热门  I 登录  S 搜索  Y 历史  M → L 布局  U 更新  Q 返回":
+            "E 发现 G 推荐 D 动态 H 热门 F 收藏 I 我的 O 稍后 Y 历史 Q 返回";
         if(failed!=null)return "R 重试    Back 返回";
-        if(profile)return style()==0?"J 下  K 上  回车 打开  P / 空格 翻页  R 刷新  Back 返回":
+        if(mode()==Catalog.SEARCH)return "A 搜 UP 主  T 排序  S 换词  回车 打开  P / 空格 翻页  Back 返回";
+        if(Catalog.uploads(scope))return "T 排序  J / K 选择  回车 打开  P / 空格 翻页  R 刷新  Back 返回";
+        Item item=focusItem();
+        String pictures=item!=null && item.photos!=null?"Z 图片  ":"";
+        if(isPost())return "J/K 选择  回车 打开  W 全文  "+(item!=null && item.discussion.length()>0?"C 评论  ":"")+pictures+"P/空格 翻页";
+        if(profile || publicList())return style()==0?"J 下  K 上  回车 打开  P / 空格 翻页  R 刷新  Back 返回":
             "B 左  N 右  J 下  K 上  回车 打开  P / 空格 翻页  Back 返回";
         if(picker)return "J 下  K 上  回车 收藏  X 移出  P / 空格 翻页  Back 返回";
         if(related)return "J 下  K 上  回车 打开  P / 空格 跳转  Back 返回";
         if(danmaku)return "J / K 选  回车 全文  T 播放  P / 空格 换段  Back 返回";
-        if(comments)return "J 下  K 上  回车 全文  A 回复  P / 空格 翻页  Back 返回";
-        if(style()!=0)return "B 左  N 右  J 下  K 上  回车 打开  P / 空格 翻页  M 菜单  Q 更多";
+        if(comments)return "J/K 选  回车 全文  "+(readOnly()?"":"A 回复  ")+pictures+"P/空格 翻页  Back 返回";
+        if(style()!=0)return "B/N 左右  J/K 上下  回车 打开  P/空格 翻页  E 发现  M 菜单  Q 更多";
         if(mode()==Catalog.LATER)return "J 下  K 上  回车 打开  X 移出  R 刷新  Back 返回";
         if(mode()==Catalog.HISTORY)return "J 下   K 上   回车 续播   P / 空格 翻页   Back 返回";
         if(mode()==Catalog.FOLDERS)
             return "J 下   K 上   回车 打开   P / 空格 翻页   Q 更多   Back 返回";
-        return "J 下  K 上  回车 打开  P / 空格 翻页  M 菜单  Q 更多";
+        return "J 下  K 上  回车 打开  P/空格 翻页  E 发现  M 菜单  Q 更多";
     }
     private void footer(Graphics g){
         String keys=keysForPage();
@@ -817,10 +973,10 @@ final class FeedPanel extends BerryField implements FeedTarget {
         text(g,status,22,443,w-37,badge,ROSE);
         text(g,keys,22,460,w-37,badge,MUTED);
     }
-    private String[] menuItems(){return layouts?FeedLayout.LABEL:advanced?ADVANCED:MAIN;}
+    private String[] menuItems(){return sorting?orders():advanced?ADVANCED:MAIN;}
     private int menuHeight(){
         if(advanced)return Math.min(90,Math.max(1,(getHeight()-118)/ADVANCED.length));
-        return layouts?90:40;
+        return sorting?70:Math.max(1,(getHeight()-118)/MAIN.length);
     }
     private void advancedRow(Graphics g,int i,int y,int h,int w){
         boolean focus=i==option;
@@ -829,7 +985,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         text(g,ADVANCED[i],34,top,w-120,key,focus?ROSE:INK);
         text(g,EXPLANATIONS[i],34,top+31,w-120,meta,MUTED);
         int cy=y+h/2-2;
-        g.setColor(focus?Pink.FOCUS:FAINT);
+        g.setColor(Pink.tone(focus?Pink.FOCUS:FAINT));
         g.fillRoundRect(w-75,cy-17,42,34,11,11);
         text(g,shortcut,w-54-small.getAdvance(shortcut)/2,cy-11,34,small,focus?Pink.WINE:MUTED);
     }
@@ -839,19 +995,17 @@ final class FeedPanel extends BerryField implements FeedTarget {
         String shortcuts=MAIN_KEYS;
         for(int i=0;i<options.length;i++){
             int y=74+i*height;
-            if(i==option){g.setColor(WASH);g.fillRoundRect(14,y,w-28,height-3,14,14);}
-            if(advanced){advancedRow(g,i,y,height,w);continue;}
-            if(layouts){
-                GridView.diagram(g,i,36,y+24,i==option?ROSE:MUTED);
-                text(g,options[i],116,y+12,w-240,key,i==option?ROSE:INK);
-                text(g,FeedLayout.DESCRIPTION[i],116,y+45,w-240,meta,MUTED);
-                if(i==layout.style())right(g,"当前",w-37,y+29,small,ROSE);
+            if(i==option){g.setColor(Pink.tone(WASH));g.fillRoundRect(14,y,w-28,height-3,14,14);}
+            if(sorting){
+                text(g,options[i],35,y+20,w-176,key,i==option?ROSE:INK);
+                if(i==current.sort)right(g,"当前",w-36,y+21,small,ROSE);
                 continue;
             }
+            if(advanced){advancedRow(g,i,y,height,w);continue;}
             String label=i==4?"检查更新   ·   v"+BiliBerry.VERSION:
                 i==1?(app.account==null?"扫码登录":"账号   ·   "+app.account.name):options[i];
-            text(g,label,35,y+8,w-150,key,i==option?ROSE:INK);
-            if(i<shortcuts.length())right(g,shortcuts.substring(i,i+1).toUpperCase(),w-37,y+10,small,MUTED);
+            text(g,label,35,y+(height-24)/2,w-150,key,i==option?ROSE:INK);
+            if(i<shortcuts.length())right(g,shortcuts.substring(i,i+1).toUpperCase(),w-37,y+(height-20)/2,small,MUTED);
         }
         if(advanced){
             int base=getHeight()-39;
@@ -859,16 +1013,22 @@ final class FeedPanel extends BerryField implements FeedTarget {
             text(g,"J 下    K 上    回车 打开    Back 返回",22,base+9,w-37,meta,MUTED);
             return;
         }
-        hint(g,layouts?"J 下   K 上   回车 应用   Back 取消":"J 下    K 上    回车 选择    M / Back 收起");
+        hint(g,sorting?"J 下   K 上   回车 应用   Back 取消":"J 下    K 上    回车 选择    M / Back 收起");
     }
     private void paintText(Graphics g){
         Item item=current.items[selected];
-        text(g,item.owner,29,84,getWidth()-226,key,ROSE);
+        rawText(g,item.owner+"   "+item.location,29,84,getWidth()-226,key,ROSE);
         right(g,item.time+"   "+item.stat,getWidth()-31,85,meta,MUTED);
         for(int i=0;i<10 && lineTop+i<lineCount;i++)
-            text(g,lines[lineTop+i],30,124+i*30,getWidth()-58,body,INK);
-        if(posts)hint(g,(hasVideo()?"T  打开视频    ":"")+"J / K 滚动    Back 收起    "+Math.min(lineTop+10,lineCount)+" / "+lineCount);
-        else hint(g,danmaku?"T 从这里播放    J 下   K 上    Back 收起":"J 下  K 上   "+(scope==Catalog.THREAD?"":"T 楼中楼  ")+"A 回复   Back 收起    "+Math.min(lineTop+10,lineCount)+" / "+lineCount);
+            rawText(g,lines[lineTop+i],30,124+i*30,getWidth()-58,body,INK);
+        hint(g,readingKeys());
+    }
+    private String readingKeys(){
+        Item item=current.items[selected];
+        String pictures=item.photos==null?"":"Z 图片  ";
+        if(isPost())return (hasVideo()?"T 视频  ":"")+(item.discussion.length()>0?"C 评论  ":"")+pictures+"J/K 滚动   Back 收起";
+        if(danmaku)return "T 从这里播放    J 下   K 上    Back 收起";
+        return (scope==Catalog.THREAD?"":"T 楼中楼  ")+(readOnly()?"":"A 回复  ")+pictures+"J/K 滚动  Back 收起  "+Math.min(lineTop+10,lineCount)+" / "+lineCount;
     }
     protected void paint(Graphics g){
         header(g);
@@ -881,11 +1041,13 @@ final class FeedPanel extends BerryField implements FeedTarget {
         bar(g);
         if(pending!=null || current==null || current.count==0 || failed!=null){
             String s=!child && app.restoring() && pending==null && current==null?"正在恢复登录…":failed!=null?"暂时无法加载":pending!=null||current==null?"正在加载…":
+                scope==Catalog.USERS?"没有找到 UP 主":scope==Catalog.LIBRARY?"暂无公开合集或系列":
                 people?(scope==Catalog.FANS?"暂无粉丝":"还没有关注任何人"):posts?"暂无可显示的动态":
-                scope==Catalog.UPLOADS?"暂无可播放的投稿":danmaku?"这一段没有可显示的弹幕":related?"暂无相关推荐":scope==Catalog.THREAD?"暂无公开回复":comments?"暂无公开评论":mode()==Catalog.LATER?"稍后再看为空":mode()==Catalog.FOLDERS?"还没有收藏夹":
-                mode()==Catalog.FAVORITES?"本页没有可播放的视频":mode()==Catalog.DYNAMIC?"本页没有视频动态":
+                Catalog.uploads(scope)?"暂无可播放的投稿":danmaku?"这一段没有可显示的弹幕":related?"暂无相关推荐":scope==Catalog.THREAD?"暂无公开回复":comments?"暂无公开评论":mode()==Catalog.LATER?"稍后再看为空":mode()==Catalog.FOLDERS?"还没有收藏夹":
+                mode()==Catalog.FAVORITES?"本页没有可播放的视频":mode()==Catalog.DYNAMIC?"本页没有可显示的动态":
                 mode()==Catalog.RECOMMEND?"暂无视频推荐":mode()==Catalog.HISTORY?"还没有观看历史":"没有找到视频";
             String t=failed!=null?notice:pending!=null||current==null?"正在通过 Wi-Fi 连接 B 站":
+                scope==Catalog.PUBLIC_POSTS || scope==Catalog.PUBLIC_VIDEOS?"访客可见内容有限，可返回空间按 F 登录":
                 danmaku?"P 上一段    空格 下一段    Back 返回":child && !profile?"按 Back 返回上一页":current.personal()?(current.more?"按空格查看下一页":"按 R 刷新，Back 返回"):
                 mode()==Catalog.HISTORY?"仅显示账号中的视频记录，按 R 刷新":"按 S 换个关键词试试";
             text(g,s,28,212,getWidth()-58,med,INK);text(g,t,28,256,getWidth()-58,small,MUTED);

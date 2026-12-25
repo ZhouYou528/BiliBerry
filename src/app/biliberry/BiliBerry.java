@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "1.1.1";
+    static final String VERSION = "1.7.3";
     final WatchSync watch=new WatchSync(this);
     Account account;
     private RestoreLogin restore;
@@ -24,10 +24,24 @@ public final class BiliBerry extends UiApplication {
     int savedRevision(){return savedRevision;}
     void saved(){savedRevision++;}
     void showTab(int mode){if(getActiveScreen()==home)home.tab(mode);}
+    int spaces;
     void browse(int mode,String query){
-        if(active!=null)return;
+        if(active!=null || background)return;
+        if(mode==Catalog.EXPLORE || mode==Catalog.CARD){
+            boolean space=mode==Catalog.CARD;
+            if(space && (!AuthData.id(query) || spaces>=2))return;
+            if(!space && getActiveScreen()!=home)return;
+            DiscoveryScreen view=new DiscoveryScreen(this,space?query:"");
+            pushScreen(view);
+            if(space){spaces++;view.resume();}
+            return;
+        }
         if(Catalog.personal(mode) && account==null){login();return;}
         Home list=new Home(this,mode,query);pushScreen(list);list.start();
+    }
+    void photos(Photos set){
+        if(background || active!=null || set==null || set.count==0 || !(getActiveScreen() instanceof Home))return;
+        PhotoScreen page=new PhotoScreen(this,set);pushScreen(page);page.panel.load();
     }
     void playMoment(Home list,int second){
         if(getActiveScreen()!=list || active!=null || background)return;
@@ -41,8 +55,33 @@ public final class BiliBerry extends UiApplication {
     }
     void write(int kind,String aid,String root,String parent,String title){
         if(active!=null || !AuthData.id(aid))return;
+        if(Preferences.youth() && (kind==Change.COMMENT || kind==Change.COIN || kind==Change.COIN_LIKE || kind==Change.TRIPLE))return;
         if(account==null){login();return;}
         pushScreen(new WriteScreen(this,new Change(kind,aid,root,parent,title)));
+    }
+    final Downloads files=new Downloads(this);
+    void settings(char shortcut){
+        if(background || active!=null || getActiveScreen()!=home)return;
+        SettingsScreen settings=new SettingsScreen(this,home.layout());
+        pushScreen(settings);
+        if(shortcut!=0)settings.list.press(shortcut);
+    }
+    void downloads(VideoInfo item){
+        if(background || active!=null || files.view!=null)return;
+        DownloadScreen page=new DownloadScreen(this,item);
+        pushScreen(page);page.open();
+    }
+    void local(DownloadScreen from,VideoInfo video){
+        if(getActiveScreen()!=from || background || active!=null || video.localPath==null)return;
+        if(Breaks.blocked()){from.note(Breaks.pauseText());return;}
+        files.priority(true);stopUpdate();covers.clear();
+        try{
+            active=new Playback(this,2,false,video,0);
+            origin=null;pushScreen(active);active.begin();
+        }catch(Throwable error){
+            if(active!=null)dismiss(active);
+            active=null;files.priority(false);from.note("无法打开离线视频");
+        }
     }
     final CoverCache covers=new CoverCache();
     boolean background;
@@ -55,8 +94,8 @@ public final class BiliBerry extends UiApplication {
     private PlayerMenu playerMenu;
     void playerSettings(){
         if(background || playerMenu!=null)return;
-        if(active==null?getActiveScreen()!=home:getActiveScreen()!=active)return;
-        playerMenu=new PlayerMenu(this,playerPrefs);
+        if(active==null?!(getActiveScreen() instanceof SettingsScreen):getActiveScreen()!=active)return;
+        playerMenu=new PlayerMenu(this,playerPrefs,active);
         if(active!=null)active.menuVisible(true);
         try{pushScreen(playerMenu);}
         catch(RuntimeException failed){
@@ -82,6 +121,7 @@ public final class BiliBerry extends UiApplication {
     }
 
     private BiliBerry() {
+        Preferences.load();Breaks.load();
         LogBook.note("START BiliBerry "+VERSION);
         boolean cleaned=CloudHistory.removeLegacy();
         home = new Home(this);
@@ -187,18 +227,21 @@ public final class BiliBerry extends UiApplication {
     void switchAccount(Account next){
         watch.reset();cancelRestore();
         boolean removed=next!=null || SavedLogin.clear();
+        Preferences.clearCloud();
         if(account!=null)account.clear();
         covers.clear();avatar=null;avatarRetry=0;account=next;
         home.resetFeed();scheduleExpiry();
         if(!removed)loginStorageWarning();
     }
     void exitAccount(){
-        watch.reset();cancelRestore();stopUpdate();
+        files.stopAll();watch.reset();cancelRestore();stopUpdate();
+        Preferences.clearCloud();
         if(account!=null)account.clear();
         account=null;avatar=null;avatarRetry=0;covers.clear();
     }
-    void search(){
-        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true,home.catalog()));
+    void search(){search(false);}
+    void search(boolean users){
+        if(active==null && getActiveScreen()==home)pushScreen(new VideoEntry(this,true,home.catalog(),users));
     }
     void results(String text){home.results(text);}
     void resumeResults(){if(getActiveScreen()==home)home.start();}
@@ -223,6 +266,8 @@ public final class BiliBerry extends UiApplication {
     }
     void stream(NetScreen from,VideoInfo video,int resume){
         if(active!=null || getActiveScreen()!=from)return;
+        if(Breaks.blocked()){from.played(Breaks.pauseText());return;}
+        files.priority(true);
         try{
             // Stop competing browser work before allocating or opening the media stream.
             home.pauseFeed();from.pauseCover();stopUpdate();
@@ -234,7 +279,7 @@ public final class BiliBerry extends UiApplication {
         }catch(Throwable e){
             LogBook.failure("MEDIA UI",e);
             if(active!=null)dismiss(active);
-            active=null;origin=null;from.resumeCover();from.played("播放器启动失败，请重试");
+            active=null;origin=null;files.priority(false);from.resumeCover();from.played("播放器启动失败，请重试");
         }
     }
     void network(boolean offline){network(offline,VideoInfo.ID);}
@@ -243,7 +288,7 @@ public final class BiliBerry extends UiApplication {
     void network(boolean offline,String id,String picture,String preferred,int position) {
         if(active!=null || background || !(getActiveScreen() instanceof Home))return;
         Home source=(Home)getActiveScreen();
-        if(source!=home && !source.profileActive())return;
+        if(source!=home && !source.profileActive() && !source.publicList())return;
         NetScreen view=null;
         try{
             view=new NetScreen(this,id,picture,offline?"":preferred);
@@ -270,32 +315,60 @@ public final class BiliBerry extends UiApplication {
         dismiss(screen);
         active = null;
         NetScreen from=origin;origin=null;
-        if(from!=null)from.played(detail);
+        try{
+        if(from==null){
+            if(getActiveScreen() instanceof DownloadScreen)((DownloadScreen)getActiveScreen()).note(
+                Breaks.blocked()?Breaks.pauseText():"ERR".equals(state)?"播放失败，请检查文件和存储权限":"已停止播放");
+            return;
+        }
+        from.played(Breaks.blocked()?Breaks.pauseText():detail);
+        if(background || Breaks.blocked() || getActiveScreen()!=from)return;
+        if(screen.requestedPart>=0){
+            from.choosePart(screen.requestedPart);from.play(true);return;
+        }
+        if(screen.requestedEpisode.length()>0){from.chooseEpisode(screen.requestedEpisode);return;}
+        VideoInfo video=screen.movie();
+        if(video==null || !"END".equals(state) || !screen.naturalEnd())return;
+        if(playerPrefs.autoplay()){
+            int next=video.nextPart();
+            if(next>=0){from.choosePart(next);from.play(true);return;}
+            String episode=video.nextEpisode();
+            if(episode.length()>0){from.chooseEpisode(episode);return;}
+        }
+        browse(Catalog.RELATED,video.id);
+        }finally{files.priority(background || active!=null);}
     }
 
     public void activate(){
         background=false;
         super.activate();
+        files.priority(active!=null);
+        if(active!=null)active.foreground();
+        if(getActiveScreen() instanceof PhotoScreen)((PhotoScreen)getActiveScreen()).panel.load();
         if(account!=null && account.expired())switchAccount(null);
         if(resumeLogin && account==null)restoreLogin();
         if(getActiveScreen() instanceof LoginScreen)((LoginScreen)getActiveScreen()).resumeProfile();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).start();
+        if(getActiveScreen() instanceof DiscoveryScreen)((DiscoveryScreen)getActiveScreen()).resume();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).resumeCover();
     }
 
     public void deactivate() {
-        background=true;
+        background=true;files.priority(true);
+        if(getActiveScreen() instanceof SettingsScreen)((SettingsScreen)getActiveScreen()).list.stop();
         if(restoring()){cancelRestore();resumeLogin=true;}
         if(updatePage!=null)updatePage.interruptCheck();
         stopUpdate();
         super.deactivate();
         if(getActiveScreen() instanceof Home)((Home)getActiveScreen()).pauseFeed();
+        if(getActiveScreen() instanceof DiscoveryScreen)((DiscoveryScreen)getActiveScreen()).stop();
         if(getActiveScreen() instanceof NetScreen)((NetScreen)getActiveScreen()).pauseCover();
         if(getActiveScreen() instanceof LoginScreen)((LoginScreen)getActiveScreen()).hideCode();
+        if(getActiveScreen() instanceof PhotoScreen)((PhotoScreen)getActiveScreen()).panel.stop();
         if(getActiveScreen() instanceof WriteScreen)((WriteScreen)getActiveScreen()).background();
         covers.clear();avatar=null;avatarRetry=0;
         Playback current = active;
-        if (current != null) current.cancel();
+        if(current!=null && !current.backgroundAudio())current.cancel();
     }
 }
 

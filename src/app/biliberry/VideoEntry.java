@@ -10,14 +10,15 @@ final class VideoEntry extends MainScreen {
     private final BiliBerry app;
     private final EditField input;
     private final LabelField tip,keys;
-    private final boolean search;
+    private final boolean search,users;
     private Suggestions suggestions;
     private boolean submitted;
-    VideoEntry(BiliBerry application,boolean find,Catalog page){
+    VideoEntry(BiliBerry application,boolean find,Catalog page){this(application,find,page,false);}
+    VideoEntry(BiliBerry application,boolean find,Catalog page,boolean authors){
         super(Manager.NO_VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL);
-        app=application;search=find;
-        getMainManager().setBackground(BackgroundFactory.createSolidBackground(Pink.BASE));
-        add(label(search?"搜索视频":"输入 BV 号",28,Pink.MAIN));
+        app=application;search=find;users=authors;
+        getMainManager().setBackground(BackgroundFactory.createSolidBackground(Pink.tone(Pink.BASE)));
+        add(label(users?"搜索 UP 主":search?"搜索视频":"输入 BV 号",28,Pink.MAIN));
         if(!search)add(label("请输入完整的 12 位编号，注意英文大小写。",20,Pink.BASE));
         input=new EditField("","",search?48:12,TextField.NO_NEWLINE|TextField.NO_LEARNING|(search?0:TextField.NO_COMPLEX_INPUT)){
             protected boolean keyChar(char c,int flags,int time){
@@ -55,7 +56,7 @@ final class VideoEntry extends MainScreen {
         close();return true;
     }
     private LabelField label(String text,int size,int color){
-        LabelField l=new LabelField(text,Field.USE_ALL_WIDTH);
+        LabelField l=new LabelField(UiText.t(text),Field.USE_ALL_WIDTH);
         l.setFont(Font.getDefault().derive(Font.PLAIN,size));
         l.setBackground(BackgroundFactory.createSolidBackground(color));
         l.setPadding(16,22,16,22);return l;
@@ -63,6 +64,13 @@ final class VideoEntry extends MainScreen {
     protected void makeMenu(Menu m,int instance){super.makeMenu(m,instance);Pink.menu(m);}
     void submit(final String text){
         if(submitted || app.getActiveScreen()!=this)return;
+        if(users){
+            if(text.trim().length()==0)return;
+            submitted=true;SearchBook.remember(text);
+            app.popScreen(this);
+            app.browse(Catalog.USERS,text);
+            return;
+        }
         final String id=VideoInfo.normalize(text);
         if(search && id==null){
             if(text.length()==0)return;
@@ -77,6 +85,7 @@ final class VideoEntry extends MainScreen {
         if(id==null){tip.setText("编号应为 BV 加 10 位英文字母或数字");return;}
         submitted=true;app.popScreen(this);app.invokeLater(new Runnable(){public void run(){app.network(false,id);}});
     }
+    boolean users(){return users;}
     private boolean confirm(){
         if(submitted || app.getActiveScreen()!=this)return true;
         if(search && suggestions.isFocus()){suggestions.choose();return true;}
@@ -116,7 +125,7 @@ final class Suggestions extends BerryField implements FieldChangeListener {
         history=q.length()==0 && SearchBook.count()>0;
         count=SearchBook.suggest(q,page,values);
         selected=top=0;
-        title=history?"最近搜索   ·   仅在本机保存":q.length()==0?"试试这些关键词或 BV 号":
+        title=history?"最近搜索   ·   仅在本机保存":q.length()==0?(screen.users()?"输入 UP 主昵称":"试试这些关键词或 BV 号"):
             count>0?"搜索建议":"按回车或中键搜索";
         invalidate();
     }
@@ -161,7 +170,7 @@ final class Suggestions extends BerryField implements FieldChangeListener {
         for(int i=0;i<5 && top+i<rows();i++){
             int n=top+i,y=36+i*40;
             boolean chosen=isFocus() && selected==n;
-            if(chosen){g.setColor(Pink.FOCUS);g.fillRoundRect(17,y,w-34,39,13,13);}
+            if(chosen){g.setColor(Pink.tone(Pink.FOCUS));g.fillRoundRect(17,y,w-34,39,13,13);}
             text(g,n==count?"清空搜索记录":values[n],32,y+7,w-68,key,n==count||chosen?Pink.WINE:Pink.INK);
         }
     }

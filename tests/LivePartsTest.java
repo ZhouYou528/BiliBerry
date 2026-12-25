@@ -12,7 +12,20 @@ public final class LivePartsTest {
             catalog.begin();
             require(large.ready.await(42,TimeUnit.SECONDS) && large.info!=null);
             require(large.info.partCount==1 && Item.validPicture(large.info.picture));
-            System.out.println("PASS / single video with collection, "+large.info.responseBytes+" wire bytes");
+            System.out.println("PASS / single video with collection, "+large.info.responseBytes+" wire bytes / "+
+                (large.info.hasAlbum()?large.info.album.count+" entries, current "+large.info.albumIndex():"no episodes"));
+            if(large.info.hasAlbum())require(large.info.albumIndex()>=0 || large.info.album.limited);
+            CaptionTrack track=new CaptionTrack();
+            FeedSocket wire=new FeedSocket(ApiTLS.HOST,false);
+            try{
+                wire.start();wire.subtitles(track,large.info,null);
+                if(track.path().length()>0){
+                    wire.cancel();wire=new FeedSocket(CaptionTrack.HOST,false);
+                    wire.start();wire.subtitles(track,null,null);
+                }
+                System.out.println(track.empty()?"INFO / no supported anonymous captions on this sample":"PASS / public subtitle track");
+            }catch(java.io.IOException error){System.out.println("INFO / subtitle service unavailable / "+error.getMessage());}
+            finally{wire.cancel();}
         }finally{catalog.cancel();}
         String id="BV1qW4y1a7fU";
         NetScreen first=new NetScreen(),again=new NetScreen();

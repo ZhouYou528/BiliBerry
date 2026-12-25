@@ -27,7 +27,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile boolean spare;
     private volatile int textBudget;
     private final int seconds;
-    boolean animating(){return !buffering && !menuOpen && !cancelled;}
+    boolean animating(){return !audioOnly && !buffering && !menuOpen && !cancelled;}
     boolean canLoadText(boolean pending){
         return animating() && textBudget>=(pending?MediaBuffer.KEEP:MediaBuffer.START);
     }
@@ -46,6 +46,63 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private VideoSurface surface;
     private VideoControl videoControl;
     private boolean full;
+    private boolean listen;
+    private volatile boolean audioOnly,endedInBackground;
+    private int repeatDirection,repeatCount;
+    private long lastRepeat;
+    private long speedStart,speedBytes;
+    private volatile int speed;
+    int requestedPart=-1;
+    String requestedEpisode="";
+    int openPage=1;
+    VideoInfo movie(){return online;}
+    boolean naturalEnd(){return ended && !endedInBackground && !cancelled;}
+    void changeVideo(boolean album,int index){
+        if(cancelled || !displaying || online==null)return;
+        if(album){
+            if(!online.hasAlbum() || index<0 || index>=online.album.count || index==online.albumIndex())return;
+            requestedEpisode=online.album.ids[index];
+        }else{
+            if(index<0 || index>=online.partCount || index==online.index)return;
+            requestedPart=index;
+        }
+        // The completion callback opens the next stream only after MMAPI has closed.
+        cancel();
+    }
+    boolean listening(){return listen;}
+    boolean backgroundAudio(){
+        if(!listen || cancelled || !displaying || menuOpen || bar==null || wantPause)return false;
+        audioOnly=true;
+        bar.suspend();
+        try{videoControl.setVisible(false);}catch(Exception ignored){}
+        return true;
+    }
+    void foreground(){
+        if(!audioOnly || cancelled || !displaying)return;
+        audioOnly=false;
+        try{videoControl.setVisible(true);}catch(Exception ignored){}
+        bar.apply();
+    }
+    String stats(){
+        RemoteSource s=remote;
+        return sourceWidth+"×"+sourceHeight+"   ·   "+speed+" KiB/s   ·   预读 "+
+            (s==null?0:s.stream.ahead())+" KiB";
+    }
+    boolean commenting(){return bar!=null && bar.commenting();}
+    boolean infoVisible(){return bar!=null && bar.infoVisible();}
+    String subtitleState(){return bar==null?"关闭":bar.subtitleState();}
+    void option(char k){
+        if(cancelled || !displaying || bar==null)return;
+        if(full)toggleFull();
+        if(k=='a'){
+            boolean saved=app.playerPrefs.toggleAuto();
+            bar.notifyUser((app.playerPrefs.autoplay()?"已开启连播":"已关闭连播")+(saved?"":" · 仅本次"));
+        }else if(k=='b'){
+            listen=!listen;bar.notifyUser(listen?"已允许本次播放切到后台听":"后台听已关闭");
+        }else if(k=='i')bar.toggleInfo();
+        else if(k=='c')bar.toggleComments();
+        else if(k=='s')bar.toggleSubtitles();
+    }
     private int sourceWidth,sourceHeight;
     private volatile boolean menuOpen;
     private volatile boolean queued,buffering;
@@ -56,7 +113,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private int seekBy,lastSecond;
     private final Object gate = new Object();
     private volatile boolean cancelled;
-    private boolean wantPause, ended;
+    private volatile boolean wantPause, ended;
     private String asyncError;
     private String displayError;
     private volatile String stage = "OPEN";
@@ -77,8 +134,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         this.nativeWindow = nativeWindow;
         this.online=online;this.resume=resume;
         seconds=online==null?0:Integer.parseInt(online.seconds);
-        point=online==null?null:new WatchPoint(app.account,online);
-        route = online!=null?"360p":(mode==0?"A":"B") + (nativeWindow?" / NATIVE":" / STD");
+        point=online==null || online.localPath!=null?null:new WatchPoint(app.account,online);
+        route = online!=null && online.localPath!=null?"SD":online!=null?"360p":(mode==0?"A":"B") + (nativeWindow?" / NATIVE":" / STD");
         // Keep the status label stable across pause and resume to avoid a
         // relayout while the decoder switches to a still frame.
         status = new LabelField(online==null?route+"     空格 暂停 / 继续     Back 返回":"   Back  取消并返回");
@@ -163,6 +220,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
     }
     protected boolean keyChar(char c, int flags, int time) {
+        if(online!=null){c=Preferences.action(c);if(c==0)return true;}
         if(bar!=null && bar.key(c))return true;
         if(online!=null && (c=='j'||c=='J'||c=='l'||c=='L')){
             synchronized(gate){
@@ -180,7 +238,23 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         return super.keyChar(c,flags,time);
     }
     protected boolean keyRepeat(int code, int time) {
-        if (Keypad.key(code)==Keypad.KEY_SPACE) return true;
+        if(Keypad.key(code)==Keypad.KEY_SPACE)return true;
+        char k=Preferences.action(Keypad.map(code));
+        if(online!=null && (k=='j'||k=='l')){
+            long now=System.currentTimeMillis();
+            int sign=k=='j'?-1:1;
+            if(repeatDirection!=sign || now-lastRepeat>650L){repeatCount=0;repeatDirection=sign;}
+            else if(now-lastRepeat<260L)return true;
+            lastRepeat=now;repeatCount++;
+            int step=repeatCount<4?20:repeatCount<8?30:60;
+            synchronized(gate){
+                if(displaying && !cancelled && !menuOpen){
+                    seekBy=Math.max(-600,Math.min(600,seekBy+sign*step));gate.notifyAll();
+                }
+            }
+            return true;
+        }
+        if(online!=null && "fabidspehmc".indexOf(k)>=0)return true;
         return super.keyRepeat(code,time);
     }
     public boolean onClose() {
@@ -229,7 +303,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     }
     public void playerUpdate(Player player, String event, Object extra) {
         synchronized(gate) {
-            if (PlayerListener.END_OF_MEDIA.equals(event)) ended=true;
+            if (PlayerListener.END_OF_MEDIA.equals(event)){
+                if(audioOnly)endedInBackground=true;
+                ended=true;
+            }
             else if(PlayerListener.BUFFERING_STARTED.equals(event)){buffering=true;priority();}
             else if(PlayerListener.BUFFERING_STOPPED.equals(event))buffering=false;
             else if (PlayerListener.ERROR.equals(event)) asyncError=String.valueOf(extra);
@@ -269,7 +346,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     // All time operations stay on the player thread, including during pause.
     private boolean seek(Player player,int seconds){
         int end=Integer.parseInt(online.seconds);
-        if(end<2 || remote.stream.getSeekType()!=javax.microedition.media.protocol.SourceStream.RANDOM_ACCESSIBLE){
+        if(end<2 || remote!=null && remote.stream.getSeekType()!=javax.microedition.media.protocol.SourceStream.RANDOM_ACCESSIBLE){
             seekStatus("不支持跳转");return false;
         }
         priority();
@@ -277,7 +354,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         try{
             long reached=player.setMediaTime(target*1000000L);
             if(reached<0){seekStatus("未能跳转");return false;}
-            point.seek(reached/1000L);
+            if(point!=null)point.seek(reached/1000L);
             lastSecond=(int)(reached/1000000L);
             seekStatus(VideoInfo.clock(lastSecond)+" / "+online.duration());
             return true;
@@ -288,7 +365,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     }
     // One pending repaint at most. Never call the decoder from a paint method.
     private void update(Player p,long now,final boolean pause,boolean force){
-        if(remote==null || bar==null || cancelled || (!force && (queued || now<nextUpdate)))return;
+        if(online==null || bar==null || cancelled || (!force && (queued || now<nextUpdate)))return;
         nextUpdate=now+(bar.moving() && !pause?250L:500L);
         if(!pause || pausedAt<0 || force){
             long us=-1L;
@@ -298,14 +375,22 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             lastSecond=(int)(pausedAt/1000L);
         }
         final long ms=pausedAt;
-        final int buffer=remote.stream.buffered();
+        final int buffer=remote==null?1000:remote.stream.buffered();
+        if(remote!=null){
+        if(speedStart==0 || now-speedStart>=1000L || now<speedStart){
+            long bytes=remote.stream.downloaded();
+            speed=speedStart==0 || now<=speedStart?0:(int)Math.max(0L,(bytes-speedBytes)*1000L/(now-speedStart)/1024L);
+            speedStart=now;speedBytes=bytes;
+        }
         textBudget=buffering?MediaBuffer.WAIT:remote.stream.playingBudget(seconds,usKnown?ms:-1L,now,pause);
         spare=!buffering && remote.stream.spare(spare);
         app.watch.tick(point,spare && !buffering && CoverCache.room(),point.sample(ms,now,pause));
+        }
+        if(audioOnly)return;
         queued=true;
         app.invokeLater(new Runnable(){
             public void run(){
-                try{if(!cancelled && displaying && !menuOpen){
+                try{if(!cancelled && displaying && !menuOpen && !audioOnly){
                     bar.buffering(buffering);bar.tick(ms,buffer,pause);
                 }}
                 finally{queued=false;}
@@ -329,6 +414,17 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 next=wantPause || menuOpen;jump=seekBy;seekBy=0;to=seekTo;seekTo=-1;
             }
             long now=System.currentTimeMillis();
+            if(!paused && online!=null && !buffering){
+                int event=Breaks.advance(now-previous,now);
+                if(event==2 || event==1 && audioOnly){
+                    synchronized(gate){cancelled=true;}
+                    return;
+                }
+                if(event==1){
+                    wantPause=true;next=true;
+                    seekStatus("已暂停，休息一下吧");
+                }
+            }
             if (!paused) budget-=Math.max(0L,now-previous);
             previous=now;
             if(remote!=null && remote.stream.error()!=null)throw new Exception(remote.stream.error());
@@ -372,7 +468,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         try {
             if (cancelled) return;
             LogBook.note("PLAYER "+route+" OPEN");
-            if(online!=null){
+            if(online!=null && online.localPath!=null){
+                stage="SD";loading(3,"正在打开离线视频");
+                p=Manager.createPlayer(online.localPath);
+            }else if(online!=null){
                 stage="PLAYURL";
                 media=new MediaConnection(online,this);
                 if(cancelled)return;
@@ -478,6 +577,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 try { p.removePlayerListener(this); } catch (Throwable e) { LogBook.failure(route+" LISTENER",e); }
                 try { p.close(); } catch (Throwable e) { LogBook.failure(route+" CLOSE",e); }
             }
+            if(online!=null && Preferences.youth())Breaks.persist();
             if(point!=null)app.watch.finish(point,startedAt>0 && "END".equals(state));
             if (in!=null) try { in.close(); } catch (Exception e) { LogBook.failure(route+" INPUT",e); }
             if (source!=null) source.disconnect();

@@ -114,8 +114,9 @@ final class LoginPanel extends BerryField {
         }
         return super.touchEvent(e);
     }
-    private void matrix(Graphics g){
-        int n=pixels.length,scale=312/(n+8),left=181-n*scale/2,top=249-n*scale/2;
+    static void matrix(Graphics g,byte[][] pixels,int cx,int cy,int size){
+        int n=pixels.length,scale=size/(n+8),left=cx-n*scale/2,top=cy-n*scale/2;
+        g.setColor(0xFFFFFF);g.fillRect(cx-size/2,cy-size/2,size,size);
         g.setColor(0);
         for(int y=0;y<n;y++){
             int x=0;
@@ -130,7 +131,7 @@ final class LoginPanel extends BerryField {
     protected void paint(Graphics g){
         head(g,"扫码登录");
         card(g,20,87,322,324,Pink.WHITE,Pink.LINE);
-        if(pixels!=null)matrix(g);
+        if(pixels!=null)matrix(g,pixels,181,249,312);
         else text(g,state==1?"请在手机确认":state==2?"验证中…":state==3?"按 R 刷新":"加载中…",91,230,243,med,Pink.WINE);
         text(g,"打开哔哩哔哩",365,118,252,med,Pink.INK);
         text(g,"用手机上的「扫一扫」",365,173,254,small,Pink.SECOND);

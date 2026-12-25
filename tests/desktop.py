@@ -14,7 +14,7 @@ def compile_test(folder, javac, api, root, call):
             public static int getWidth(){return 640;}
             public static int getHeight(){return 480;}
         }''',
-        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32; public static int key(int c){return c;} }',
+        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32; public static char map(int c){return (char)c;} public static int key(int c){return c;} }',
         'net.rim.device.api.ui.Field':'''public class Field {
             public static final long NON_FOCUSABLE=0;
             private int width,height;
@@ -55,6 +55,7 @@ def compile_test(folder, javac, api, root, call):
         }''',
         'net.rim.device.api.ui.Graphics':'''public class Graphics {
             public int alpha=255,draws,x,y,opacity,color,shadow;
+            public final java.util.List<String> labels=new java.util.ArrayList<String>();
             public int getGlobalAlpha(){return alpha;} public void setGlobalAlpha(int v){alpha=v;}
             public void setColor(int c){shadow=color;color=c;} public void setFont(Font f){} public void fillRoundRect(int... p){} public void fillRect(int x,int y,int width,int height){}
             public int drawText(String t,int x,int y,int style,int w){
@@ -65,7 +66,7 @@ def compile_test(folder, javac, api, root, call):
         class BerryField extends Field {
             Font key=Font.getDefault();
             void invalidate(){}
-            void text(Object... a){} void right(Object... a){} void rect(Object... a){}
+            void rawText(Object... a){text(a);} void text(Object... a){((Graphics)a[0]).labels.add((String)a[1]);} void right(Object... a){} void rect(Object... a){}
             protected boolean touchEvent(TouchEvent e){return false;}
         }''',
         'app.biliberry.FeedTask':'''final class FeedTask {
@@ -115,6 +116,7 @@ def compile_test(folder, javac, api, root, call):
             public static Player player;
             public static javax.microedition.media.protocol.DataSource last;
             public static int mode;
+            public static Player createPlayer(String path){if(!path.startsWith("file:///SDCard/BiliBerry/") && !path.startsWith("file:///store/home/user/BiliBerry/"))throw new AssertionError();mode=3;return player;}
             public static Player createPlayer(java.io.InputStream in,String type){mode=0;return player;}
             public static Player createPlayer(javax.microedition.media.protocol.DataSource s){last=s;mode=1;return player;}
         }''',
@@ -184,7 +186,7 @@ def compile_test(folder, javac, api, root, call):
 RMS='''public class RecordStore {
     public static boolean deny;
     public static final int AUTHMODE_PRIVATE=0;
-    public static byte[] data,watchData,viewData,loginData,loginKey,playerData,betaData;
+    public static byte[] data,watchData,viewData,loginData,loginKey,playerData,betaData,options,downloads,breaks;
     public static String[] listRecordStores(){
         if(deny)throw new SecurityException();
         return watchData==null?new String[]{"other"}:new String[]{"other","BiliBerryWatch"};
@@ -197,12 +199,12 @@ RMS='''public class RecordStore {
         if(!"BiliBerryWatch".equals(id))throw new AssertionError();
         watchData=null;
     }
-    private boolean watch,layout,login,key,player,beta;
-    private byte[] current(){return beta?betaData:player?playerData:login?loginData:key?loginKey:layout?viewData:watch?watchData:data;}
+    private boolean opts,files,rest,watch,layout,login,key,player,beta;
+    private byte[] current(){return opts?options:files?downloads:rest?breaks:beta?betaData:player?playerData:login?loginData:key?loginKey:layout?viewData:watch?watchData:data;}
     public static RecordStore openRecordStore(String id,boolean create) {
         if(deny)throw new SecurityException("blocked");
         RecordStore s=new RecordStore();s.watch="BiliBerryWatch".equals(id);s.layout="BiliBerryView".equals(id);
-        s.login="BiliBerryLogin".equals(id);s.key="BiliBerryLoginKey".equals(id);s.player="BiliBerryPlayer".equals(id);s.beta="BiliBerryBeta".equals(id);return s;
+        s.login="BiliBerryLogin".equals(id);s.key="BiliBerryLoginKey".equals(id);s.player="BiliBerryPlayer".equals(id);s.beta="BiliBerryBeta".equals(id);s.opts="BiliBerryOptions".equals(id);s.files="BiliBerryDownloads".equals(id);s.rest="BiliBerryBreak".equals(id);return s;
     }
     public int getRecordSize(int id){return current().length;}
     public static RecordStore openRecordStore(String id,boolean create,int auth,boolean writable){
@@ -212,7 +214,7 @@ RMS='''public class RecordStore {
     public int getNumRecords(){return current()==null?0:1;}
     public byte[] getRecord(int id){if(id!=1)throw new AssertionError();return current().clone();}
     public int addRecord(byte[] b,int start,int n){if(current()!=null)throw new AssertionError();setRecord(1,b,start,n);return 1;}
-    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();byte[] copy=java.util.Arrays.copyOfRange(b,start,start+n);if(beta)betaData=copy;else if(player)playerData=copy;else if(login)loginData=copy;else if(key)loginKey=copy;else if(layout)viewData=copy;else if(watch)watchData=copy;else data=copy;}
+    public void setRecord(int id,byte[] b,int start,int n){if(id!=1)throw new AssertionError();byte[] copy=java.util.Arrays.copyOfRange(b,start,start+n);if(opts)options=copy;else if(files)downloads=copy;else if(rest)breaks=copy;else if(beta)betaData=copy;else if(player)playerData=copy;else if(login)loginData=copy;else if(key)loginKey=copy;else if(layout)viewData=copy;else if(watch)watchData=copy;else data=copy;}
     public void closeRecordStore(){}
 }'''
 

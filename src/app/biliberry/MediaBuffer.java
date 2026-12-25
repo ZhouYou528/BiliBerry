@@ -225,6 +225,7 @@ final class MediaBuffer implements SourceStream,Runnable {
     synchronized int ahead(){
         return closed || position<first || position>end?0:(end-position)/1024;
     }
+    synchronized long downloaded(){return fetched;}
     synchronized String error(){return failure;}
     synchronized String delays(){
         return "read wait "+blocked+"ms GET "+requests+" near "+forward+" far "+jumps;

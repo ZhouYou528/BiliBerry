@@ -108,9 +108,9 @@ bbl21.bc.crypto.digests.NullDigest
 bbl21.bc.crypto.digests.SHA1Digest
 bbl21.bc.crypto.digests.SHA256Digest
 bbl21.bc.crypto.encodings.PKCS1Encoding
-bbl21.bc.crypto.engines.AESEngine
-bbl21.bc.crypto.engines.RSABlindedEngine
-bbl21.bc.crypto.engines.RSACoreEngine
+bbl21.bc.engines.AESEngine
+bbl21.bc.engines.RSABlindedEngine
+bbl21.bc.engines.RSACoreEngine
 bbl21.bc.crypto.generators.ECKeyPairGenerator
 bbl21.bc.crypto.macs.HMac
 bbl21.bc.crypto.modes.AEADBlockCipher

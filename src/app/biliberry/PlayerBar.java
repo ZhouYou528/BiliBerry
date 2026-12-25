@@ -19,12 +19,21 @@ final class PlayerBar extends BerryField {
     private final String title,end;
     private final PlayerPrefs prefs;
     private final LiveText text;
+    private final VideoInfo video;
+    private PlayerComments comments;
+    private CaptionTask task;
+    private CaptionTrack subtitles;
+    private boolean pending,infoPanel,captionOverlay;
+    private String cue="",firstLine="",lastLine="";
+    private int captionAttempts;
+    private long captionClock;
+    private final Font sub=Font.getDefault().derive(Font.BOLD,21);
     private int second,loaded,played;
     private boolean paused,closed,waiting;
     private String note="";
     private long until;
     PlayerBar(BiliBerry app,Playback screen,VideoInfo video){
-        this.app=app;prefs=app.playerPrefs;
+        this.app=app;this.video=video;prefs=app.playerPrefs;
         view=screen;duration=Integer.parseInt(video.seconds);
         title=video.multipart?"P"+(video.index+1)+"  "+video.partTitle():video.title;
         end=duration==0?"--:--":clock(duration);
@@ -54,29 +63,119 @@ final class PlayerBar extends BerryField {
         if(note.length()!=0 && System.currentTimeMillis()>=until){note="";change=true;}
         second=now;paused=pause;played=position;loaded=buffer;
         text.advance(ms,pause || waiting);
+        captions(ms);
+        if(comments!=null)comments.tick(app,view,video.aid,!hidden && !pending && task==null && !text.loading());
+        if(infoPanel)change=true;
         if(change)refresh();
     }
     void buffering(boolean active){if(active!=waiting){waiting=active;refresh();}}
     void refresh(){
         if(!closed && !hidden)invalidate();
     }
-    boolean moving(){return text.moving();}
-    void overlay(Graphics g){if(!closed)text.paint(g);}
+    boolean moving(){return text.moving() || subtitles!=null;}
+    void toggleInfo(){stopComments();infoPanel=!infoPanel;refresh();}
+    boolean commenting(){return comments!=null;}
+    private void stopComments(){if(comments!=null){comments.close();comments=null;}}
+    void toggleComments(){
+        if(video.localPath!=null){notifyUser("离线播放不联网");return;}
+        infoPanel=false;note="";
+        if(comments!=null)stopComments();
+        else if(AuthData.id(video.aid))comments=new PlayerComments(this,regular);
+        else notifyUser("本视频暂无评论");
+        refresh();
+    }
+    boolean infoVisible(){return infoPanel;}
+    String subtitleState(){return subtitles!=null?"已开启":pending || task!=null?"加载中":"关闭";}
+    void suspend(){
+        stopComments();
+        if(task!=null){task.stop();task=null;pending=true;}
+        text.close();
+    }
+    void toggleSubtitles(){
+        if(video.localPath!=null){notifyUser("离线播放不联网");return;}
+        if(pending || task!=null || subtitles!=null){
+            if(task!=null)task.stop();
+            if(captionOverlay)view.redrawOverlay(Math.max(0,view.pictureHeight()-78),78);
+            task=null;pending=false;subtitles=null;cue=firstLine=lastLine="";
+            apply();notifyUser("字幕已关闭");return;
+        }
+        pending=true;captionAttempts=0;notifyUser("正在准备字幕");
+    }
+    void loaded(CaptionTask who,CaptionTrack loaded,String error){
+        if(closed || who!=task)return;
+        task=null;
+        if(error.length()>0 || loaded==null){notifyUser(error);return;}
+        subtitles=loaded;apply();
+        if(!captionOverlay)infoPanel=false;
+        notifyUser(loaded.limited?"字幕过长，仅加载前段":captionOverlay?"字幕已开启":"字幕已在底栏开启");
+    }
+    boolean layers(int rows){
+        captionOverlay=subtitles!=null && view.setOverlay(view.pictureHeight());
+        return captionOverlay || view.setOverlay(rows);
+    }
+    private void captions(long ms){
+        captionClock=ms;
+        if(task!=null && !view.canLoadText(true)){
+            task.stop();task=null;pending=captionAttempts<2;
+            if(!pending)notifyUser("视频缓冲中，稍后按 S 重试字幕");
+        }
+        if(pending && view.canLoadText(false)){
+            pending=false;
+            if(!CoverCache.room()){notifyUser("可用内存不足，稍后按 S 重试字幕");return;}
+            captionAttempts++;
+            task=new CaptionTask(app,this,video);
+            try{new Thread(task).start();}
+            catch(Throwable failed){task=null;notifyUser("字幕启动失败");}
+        }
+        if(subtitles==null)return;
+        String next=subtitles.at(ms);
+        if(cue.equals(next))return;
+        cue=next;
+        int w=Math.max(16,view.pictureWidth()-36);
+        int n=0;
+        while(n<cue.length() && sub.getAdvance(cue.substring(0,n+1))<=w)n++;
+        if(n>0 && n<cue.length() && cue.charAt(n-1)>=0xd800 && cue.charAt(n-1)<=0xdbff)n--;
+        firstLine=cue.substring(0,n);lastLine=cue.substring(n);
+        if(captionOverlay)view.redrawOverlay(Math.max(0,view.pictureHeight()-78),78);
+        refresh();
+    }
+    void overlay(Graphics g){
+        if(closed)return;
+        text.paint(g);
+        if(!captionOverlay || cue.length()==0)return;
+        int w=view.pictureWidth(),bottom=view.pictureHeight()-10;
+        int h=lastLine.length()>0?60:33;
+        int alpha=g.getGlobalAlpha();
+        try{g.setGlobalAlpha(164);rect(g,0,bottom-h,w,h,0x101018);}
+        finally{g.setGlobalAlpha(alpha);}
+        center(g,firstLine,12,bottom-h+3,w-24,sub,INK);
+        if(h>33)center(g,lastLine,12,bottom-30,w-24,sub,INK);
+    }
     void notifyUser(String value){note=value;until=System.currentTimeMillis()+2600L;refresh();}
     void close(){
         if(closed)return;
-        closed=true;text.close();prefs.save();
+        closed=true;stopComments();if(task!=null)task.stop();task=null;subtitles=null;text.close();prefs.save();
     }
     void apply(){
         if(closed)return;
         text.configure();
+        if(subtitles!=null){
+            cue="";
+            captions(captionClock);
+        }
         refresh();
     }
     boolean key(char input){
         char k=Character.toLowerCase(input);
         if(k=='f'){view.toggleFull();return true;}
-        if(k=='m'){app.playerSettings();return true;}
+        if(k=='m'||k=='h'||k=='e'){
+            view.openPage=k=='e' && video.multipart?2:k=='h' && video.hasAlbum()?3:1;
+            app.playerSettings();return true;
+        }
+        if(comments!=null && (k=='q'||k=='w')){comments.move(k=='q'?-1:1);return true;}
+        if("aibsc".indexOf(k)>=0){view.option(k);return true;}
         if(k!='d' && k!='p')return false;
+        if(video.localPath!=null){notifyUser("离线播放不联网");return true;}
         prefs.change(k=='d'?0:1,1);
         if(!prefs.enabled())notifyUser(k=='d'?"弹幕已关闭":"下次开启弹幕时显示在"+(prefs.onVideo()?"画面":"底栏"));
         else notifyUser(prefs.onVideo()?"已切换到画面弹幕":"已切换到底栏弹幕");
@@ -92,11 +191,16 @@ final class PlayerBar extends BerryField {
         if(y<38){
             if(x>=LEFT-12 && x<=RIGHT+12 && duration>1)view.scrub(at(x,duration));
         }else if(y<63){
-            if(x>=SEEK_LEFT)view.keyChar(x<554?'j':'l',0,0);
+            if(infoPanel){toggleInfo();return true;}
+            if(comments!=null){
+                if(x>=550)toggleComments();else comments.move(x>=399 && x<473?-1:1);
+                return true;
+            }
+            if(x>=SEEK_LEFT)view.keyChar(Preferences.key(x<554?'j':'l'),0,0);
             else if(x>=FULL_LEFT)key('f');
         }else if(x<164)view.keyChar(' ',0,0);
-        else if(x<313)key('d');
-        else if(x<449)key('p');
+        else if(x<313)key(Preferences.button(Preferences.LEFT));
+        else if(x<449)key(Preferences.button(Preferences.RIGHT));
         else if(x<540)key('m');
         else view.onClose();
         return true;
@@ -107,10 +211,27 @@ final class PlayerBar extends BerryField {
         g.setColor(color);g.fillRoundRect(x,y,w,h,r,r);
     }
     private void center(Graphics g,String label,int x,int y,int w,Font f,int color){
+        label=UiText.t(label);
         int start=Math.max(0,(w-f.getAdvance(label))/2);
         text(g,label,x+start,y,w-start,f,color);
     }
-    private String message(){return note.length()>0?note:waiting && !paused?"正在缓冲…":text.caption();}
+    private void control(Graphics g,int slot,int x,int w){
+        char action=Preferences.button(slot);
+        String name=action=='p'?(prefs.onVideo()?"画面":"底栏"):Preferences.value(slot);
+        boolean toggle=action=='d' && video.localPath==null;
+        center(g,Preferences.key(action)+" "+UiText.t(name),x,77,toggle?w-48:w,regular,toggle && prefs.enabled()?ACCENT:INK);
+        if(toggle){
+            pill(g,x+w-45,78,36,20,prefs.enabled()?ACCENT:0x656578);
+            pill(g,x+w-(prefs.enabled()?27:43),80,16,16,INK);
+        }
+    }
+    private String message(){
+        if(note.length()>0)return note;
+        if(waiting && !paused)return "正在缓冲…";
+        if(pending)return "视频优先缓冲，字幕等待中";
+        if(!captionOverlay && cue.length()>0)return cue;
+        return text.caption();
+    }
     protected void paint(Graphics g){
         if(hidden)return;
         String now=clock(second),line=message();
@@ -123,19 +244,26 @@ final class PlayerBar extends BerryField {
         pill(g,LEFT,17,px,6,ACCENT);
         pill(g,LEFT+px-7,13,14,14,ACCENT);
         boolean info=line.length()>0;
-        boolean caption=note.length()==0 && !(waiting && !paused) && text.captionColor()>=0;
-        text(g,info?line:title,17,37,FULL_LEFT-24,regular,info?(caption?text.captionColor():ACCENT):INK);
-        center(g,"F 全屏",FULL_LEFT,37,SEEK_LEFT-FULL_LEFT,regular,ACCENT);
-        center(g,"J −10",SEEK_LEFT,37,82,regular,SOFT);
-        center(g,"L +10",554,37,82,regular,SOFT);
+        boolean caption=note.length()==0 && !(waiting && !paused) && !pending && (captionOverlay || cue.length()==0) && text.captionColor()>=0;
+        if(infoPanel)center(g,note.length()>0?note:view.stats(),8,37,624,regular,ACCENT);
+        else if(comments!=null){
+            rawText(g,note.length()>0?UiText.t(note):waiting && !paused?UiText.t("正在缓冲…"):!captionOverlay && cue.length()>0?cue:comments.line(),
+                14,37,381,regular,INK);
+            center(g,"Q 上段",399,37,74,regular,SOFT);
+            center(g,"W 下段",473,37,77,regular,SOFT);
+            center(g,Preferences.key('c')+" "+UiText.t("关闭"),550,37,85,regular,ACCENT);
+        }else{
+        rawText(g,info?(caption || !captionOverlay && cue.length()>0 && line.equals(cue)?line:UiText.t(line)):title,17,37,FULL_LEFT-24,regular,info?(caption?text.captionColor():ACCENT):INK);
+        center(g,Preferences.key('f')+" "+UiText.t("全屏"),FULL_LEFT,37,SEEK_LEFT-FULL_LEFT,regular,ACCENT);
+        center(g,Preferences.key('j')+" −10",SEEK_LEFT,37,82,regular,SOFT);
+        center(g,Preferences.key('l')+" +10",554,37,82,regular,SOFT);
+        }
         pill(g,14,66,144,44,ACCENT);
         center(g,paused?"空格 继续":"空格 暂停",14,77,144,bold,BASE);
         pill(g,168,66,138,44,TILE);
-        center(g,"D 弹幕",168,77,89,regular,prefs.enabled()?ACCENT:INK);
-        pill(g,258,78,36,20,prefs.enabled()?ACCENT:0x656578);
-        pill(g,prefs.enabled()?276:260,80,16,16,INK);
+        control(g,Preferences.LEFT,168,138);
         pill(g,316,66,126,44,TILE);
-        center(g,prefs.onVideo()?"P 画面":"P 底栏",316,77,126,regular,INK);
+        control(g,Preferences.RIGHT,316,126);
         center(g,"M 菜单",450,78,90,regular,SOFT);
         center(g,"Back 返回",540,78,100,regular,SOFT);
     }

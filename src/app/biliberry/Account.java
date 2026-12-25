@@ -9,6 +9,17 @@ final class Account {
     final String name,mid,face,level,member;
     String coins;
     private String session,csrf;
+    // Only a buvid3 supplied by the pinned web origin for this account. Never persisted.
+    private String webVisitor;
+    synchronized String visitor()throws IOException{
+        credential();
+        return webVisitor;
+    }
+    synchronized void rememberVisitor(String value)throws IOException{
+        credential();
+        if(!AuthData.validVisitor(value))throw new IOException("LOGIN visitor");
+        webVisitor=value;
+    }
     private final String mix;
     private int fresh;
     final long created;
@@ -34,7 +45,7 @@ final class Account {
         remembered=session!=null && !expired() && SavedLogin.save(created,mid,session,csrf);
         return remembered;
     }
-    synchronized void clear(){session=null;csrf="";}
+    synchronized void clear(){session=null;csrf="";webVisitor=null;}
     synchronized String token()throws IOException{
         credential();
         if(csrf.length()==0)throw new IOException("LOGIN token");
@@ -49,6 +60,15 @@ final class Account {
         credential();
         if(page.page<1 || page.page>999)throw new IOException("page");
         switch(page.mode){
+        case Catalog.FILTERS:
+            if(page.page!=1 || page.duringPlayback || page.query.length()!=0)throw new IOException("route");
+            return "/x/dm/filter/user";
+        case Catalog.COMMENTS:case Catalog.THREAD:
+            if(!page.signedDiscussion || page.duringPlayback)throw new IOException("route");
+            return Discussion.path(page);
+        case Catalog.MEMBER_CARD:
+            if(page.page!=1)throw new IOException("page");
+            return Discovery.card(page.query);
         case Catalog.RELATION:
             if(page.page!=1 || !AuthData.id(page.query))throw new IOException("video");
             return "/x/web-interface/archive/relation?aid="+page.query;
@@ -59,13 +79,13 @@ final class Account {
                 "?vmid="+mid+"&pn="+page.page+"&ps=10";
         case Catalog.UPLOADS:
             String author=page.query.length()==0?mid:page.query;
-            if(!AuthData.id(author) || mix.length()==0)throw new IOException("author");
-            return signed("/x/space/wbi/arc/search","mid="+author+"&order=pubdate&pn="+page.page+
-                "&ps=10&wts="+System.currentTimeMillis()/1000L,mix);
+            return uploads(page,author,mix);
         case Catalog.POSTS:
             if(page.page>100 || (page.page==1?page.query.length()!=0:!AuthData.id(page.query)))
                 throw new IOException("offset");
-            return "/x/polymer/web-dynamic/v1/feed/space?host_mid="+mid+"&timezone_offset=-480"+
+            String timeline=page.author.length()==0?mid:page.author;
+            if(!AuthData.id(timeline))throw new IOException("author");
+            return "/x/polymer/web-dynamic/v1/feed/space?host_mid="+timeline+"&timezone_offset=-480"+
                 (page.page==1?"":"&offset="+page.query);
         case Catalog.HISTORY:return CloudHistory.path(page);
         case Catalog.STATS:return "/x/web-interface/nav/stat";
@@ -76,7 +96,7 @@ final class Account {
             return recommendation(fresh++,System.currentTimeMillis()/1000L,mix);
         case Catalog.DYNAMIC:
             if(page.query.length()!=0 && !AuthData.id(page.query))throw new IOException("offset");
-            return "/x/polymer/web-dynamic/v1/feed/all?type=video&offset="+page.query;
+            return "/x/polymer/web-dynamic/v1/feed/all?type=all&offset="+page.query;
         case Catalog.FOLDERS:
             if(page.query.length()>0 && !AuthData.id(page.query))throw new IOException("folder target");
             return "/x/v3/fav/folder/created/list?up_mid="+mid+"&pn="+page.page+"&ps=10"+
@@ -88,6 +108,12 @@ final class Account {
         }
     }
     // Callers supply fixed fields in WBI lexicographic order.
+    private static String uploads(Catalog page,String author,String mix)throws IOException{
+        if(!AuthData.id(author) || mix.length()!=32)
+            throw new IOException("author");
+        return signed("/x/space/wbi/arc/search","mid="+author+"&order="+Discovery.uploadOrder(page.sort)+"&pn="+page.page+
+            "&ps=10&wts="+System.currentTimeMillis()/1000L,mix);
+    }
     static String recommendation(int index,long seconds,String mix)throws IOException{
         String q="fresh_idx="+index+"&fresh_type=4&ps=10&wts="+seconds;
         return signed("/x/web-interface/wbi/index/top/feed/rcmd",q,mix);
@@ -107,9 +133,17 @@ final class AuthData {
     static final String NAV="/x/web-interface/nav";
     private static final String SCAN="https://account.bilibili.com/h5/account-h5/auth/scan-web?";
     String code="",state="",url="",key="",session="",name="",mid="",image="",sub="";
-    boolean logged,redirect,vip;
+    boolean logged,redirect,vip,actionReply,verification,partial;
     String face="",level="",coins="";
     private String csrf="";
+    static boolean validVisitor(String value){
+        if(value==null || value.length()<2 || value.length()>128)return false;
+        for(int i=0;i<value.length();i++){
+            char c=value.charAt(i);
+            if(!(c>='0'&&c<='9'||c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'||c=='-'))return false;
+        }
+        return true;
+    }
     static boolean validToken(String s){
         if(s==null || s.length()!=32)return false;
         for(int i=0;i<s.length();i++)if("0123456789abcdefABCDEF".indexOf(s.charAt(i))<0)return false;
@@ -198,6 +232,8 @@ final class AuthData {
         return data;
     }
     boolean wants(int level,String k){
+        if(actionReply)return level==1 && (k.equals("code") || k.equals("message") || k.equals("msg")) ||
+            level==22 && k.length()==0 || level==2 && (k.equals("like") || k.equals("coin") || k.equals("fav"));
         if(level==1)return k.equals("code");
         if(level==21)return k.equals("current_level");
         if(level==2)return k.equals("face")||k.equals("vipStatus")||k.equals("money")||k.equals("url")||k.equals("qrcode_key")||k.equals("code")||
@@ -206,6 +242,14 @@ final class AuthData {
     }
     void field(int level,String k,String v){
         if(level==1 && k.equals("code"))code=v;
+        if(actionReply){
+            if(level==2 && wants(level,k) && ("false".equals(v)||"0".equals(v)))partial=true;
+            if(level==22 && v.startsWith("verify_captcha") ||
+                level==1 && (k.equals("message") || k.equals("msg")) &&
+                (v.indexOf("验证码")>=0 || v.indexOf("人机验证")>=0 || v.indexOf("安全验证")>=0))
+                verification=true;
+            return;
+        }
         if(level==2){
             if(k.equals("url"))url=v;
             if(k.equals("qrcode_key"))key=v;

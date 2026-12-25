@@ -31,7 +31,7 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
     private static boolean imageHost(String h){return IMAGES.equals(h)||IMAGE_ALT.equals(h);}
     private static final String COVER="e1adb1c66a8ff51936e0f5a084709d08a2c391ce4b16227c6a64a45bcda089ba";
     private static boolean site(String h){return HOST.equals(h)||SITE.equals(h)||PASSPORT.equals(h);}
-    private static boolean allowed(String h){return UPDATES.equals(h)||site(h)||GAME.equals(h)||imageHost(h)||MediaUrl.allowed(h);}
+    private static boolean allowed(String h){return UPDATES.equals(h)||site(h)||GAME.equals(h)||imageHost(h)||CaptionTrack.HOST.equals(h)||MediaUrl.allowed(h);}
     ApiTLS(){this(HOST);}
     ApiTLS(String host){
         if(!allowed(host))throw new IllegalArgumentException("host");
@@ -140,7 +140,7 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
     }
     static boolean trusted(String host, byte[] leaf){
         if(!allowed(host))return false;
-        String pin=UPDATES.equals(host)?UPDATE_PIN:GAME.equals(host)?LOGIN_GAME:imageHost(host)?COVER:site(host)?PIN:(MediaUrl.AKAM.equals(host)?BACKUP:VIDEO);
+        String pin=UPDATES.equals(host)?UPDATE_PIN:GAME.equals(host)?LOGIN_GAME:(imageHost(host)||CaptionTrack.HOST.equals(host))?COVER:site(host)?PIN:(MediaUrl.AKAM.equals(host)?BACKUP:VIDEO);
         SHA256Digest hash=new SHA256Digest();
         hash.update(leaf,0,leaf.length);
         byte[] digest=new byte[hash.getDigestSize()];

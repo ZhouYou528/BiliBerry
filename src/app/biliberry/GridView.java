@@ -31,20 +31,20 @@ final class GridView {
         int w=624/FeedLayout.columns(style)-6,h=330/FeedLayout.rows(style)-4;
         if(chosen){
             view.card(g,x,y,w,h,Pink.FOCUS,Pink.MAIN);
-            g.setColor(Pink.MAIN);g.drawRoundRect(x+1,y+1,w-3,h-3,17,17);
+            g.setColor(Pink.tone(Pink.MAIN));g.drawRoundRect(x+1,y+1,w-3,h-3,17,17);
         }else view.card(g,x,y,w,h,Pink.WHITE,0xEEEAF0);
         Bitmap image=tiles==null?null:tiles[cell];
         int iw=image==null && small!=null?128:width(style),ih=iw*9/16;
         if(image==null)image=small;
         int left=x+(w-iw)/2,top=y+5+(width(style)*9/16-ih)/2;
         if(image==null){
-            g.setColor(0xF7EDF2);g.fillRoundRect(left,top,iw,ih,10,10);
+            g.setColor(Pink.tone(0xF7EDF2));g.fillRoundRect(left,top,iw,ih,10,10);
             view.text(g,""+number,left+11,top+7,iw-22,view.key,0xBE8FA1);
         }else g.drawBitmap(left,top,iw,ih,image,0,0);
         if(item.time.length()>0){
             int badge=Math.min(iw-6,stamp.getAdvance(item.time)+10);
             int bx=left+iw-badge-3,by=top+ih-22;
-            g.setColor(0x342930);g.fillRoundRect(bx,by,badge,19,7,7);
+            g.setColor(Pink.tone(0x342930));g.fillRoundRect(bx,by,badge,19,7,7);
             view.text(g,item.time,bx+5,by+1,badge-8,stamp,Pink.WHITE);
         }
         int color=chosen?ROSE:INK,ty=y+width(style)*9/16+8;
@@ -52,15 +52,15 @@ final class GridView {
         if(style==2){
             if(item.gridBreak==0)item.gridBreak=FeedPanel.fit(caption,title,0,w-16);
             int end=item.gridBreak;
-            view.text(g,title.substring(0,end),x+8,ty,w-16,caption,color);
-            if(end<title.length())view.text(g,title.substring(end,Math.min(end+48,title.length())),x+8,ty+20,w-16,caption,color);
-            else view.text(g,item.owner,x+8,ty+20,w-16,stamp,Pink.SECOND);
-        }else view.text(g,title,x+9,ty,w-18,style==1?view.small:caption,color);
+            view.rawText(g,title.substring(0,end),x+8,ty,w-16,caption,color);
+            if(end<title.length())view.rawText(g,title.substring(end,Math.min(end+48,title.length())),x+8,ty+20,w-16,caption,color);
+            else view.rawText(g,item.owner,x+8,ty+20,w-16,stamp,Pink.SECOND);
+        }else view.rawText(g,title,x+9,ty,w-18,style==1?view.small:caption,color);
     }
     static void diagram(Graphics g,int style,int x,int y,int color){
         int cols=FeedLayout.columns(style),rows=FeedLayout.rows(style);
         int w=54/cols,h=42/rows;
-        g.setColor(color);
+        g.setColor(Pink.tone(color));
         for(int n=0;n<cols*rows;n++)g.fillRoundRect(x+n%cols*w,y+n/cols*h,w-4,h-4,5,5);
     }
 }

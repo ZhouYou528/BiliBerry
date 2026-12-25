@@ -23,6 +23,10 @@ final class BootTest {
         FeedPanel home=(FeedPanel)h.field;
         home.paint(fallback);home.head(fallback,"Wi-Fi");
         ok(fallback.labels==2 && fallback.homeMarks==0 && fallback.pinkMarks==0);
+        Preferences.change(Preferences.THEME,1);
+        home.paint(fallback);home.head(fallback,"Wi-Fi");
+        ok(fallback.labels==4 && fallback.homeMarks==0 && fallback.pinkMarks==0);
+        Preferences.change(Preferences.THEME,-1);
         app.process();
         ok(app.account.remembered && FeedTask.last.page.mode==Catalog.RECOMMEND);
         app.login();
@@ -45,8 +49,9 @@ final class BootTest {
         KeyboardTest.press(h,"md");ok(app.getActiveScreen() instanceof PlayerMenu);
         PlayerMenu menu=(PlayerMenu)app.getActiveScreen();
         menu.keyChar('N',0,0);menu.onClose();
-        ok(app.getActiveScreen()==h && new PlayerPrefs().alpha()==204);
-        if((Boolean)KeyboardTest.read(h.field,"menuOpen"))h.onClose();
+        ok(app.getActiveScreen() instanceof SettingsScreen && new PlayerPrefs().alpha()==204);
+        ((SettingsScreen)app.getActiveScreen()).onClose();
+        ok(app.getActiveScreen()==h && !(Boolean)KeyboardTest.read(h.field,"menuOpen"));
         ok(app.account!=null);
         app.search();
         VideoEntry editor=(VideoEntry)app.getActiveScreen();
@@ -94,9 +99,10 @@ final class BootTest {
 }
 final class FeedTask {
     static FeedTask last;
+    boolean cancelled;
     final FeedTarget owner;
     final Catalog page;
     FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;}
     void start(){last=this;} void prefetch(){start();} void promote(){}
-    void cancel(){}
+    void cancel(){cancelled=true;}
 }
