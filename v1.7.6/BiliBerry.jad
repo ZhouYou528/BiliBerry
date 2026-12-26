@@ -1,0 +1,43 @@
+MIDlet-Name: BiliBerry
+MIDlet-Version: 1.7.6
+MIDlet-Vendor: BiliBerry Lab
+MIDlet-Jar-URL: BiliBerry.jar
+MIDlet-Jar-Size: 0
+MIDlet-Description: Unofficial Bilibili video client for BlackBerry OS
+MicroEdition-Profile: MIDP-2.0
+MicroEdition-Configuration: CLDC-1.1
+MIDlet-1: BiliBerry,icon.png,
+RIM-MIDlet-Icon-Count-1: 1
+RIM-MIDlet-Flags-1: 0
+Manifest-Version: 1.0
+RIM-COD-URL: BiliBerry.cod
+RIM-COD-Size: 81484
+RIM-COD-Creation-Time: 1798260052
+RIM-COD-Module-Name: BiliBerry
+RIM-COD-Module-Dependencies: net_rim_cldc,net_rim_barcodelib
+RIM-COD-SHA1: 40 1c 06 61 af 42 1e ca e4 be 2a 9a cd 8e 84 4a d8 06 1a 3c
+RIM-COD-URL-1: BiliBerry-1.cod
+RIM-COD-Size-1: 89816
+RIM-COD-SHA1-1: 21 7b f1 38 3b c3 cd a3 67 45 fb e2 7c 61 58 de 47 fa ed 73
+RIM-COD-URL-2: BiliBerry-2.cod
+RIM-COD-Size-2: 79836
+RIM-COD-SHA1-2: c0 09 aa c7 c8 45 cb 64 7b 47 6b 14 4f 6d 5c 65 92 d9 dc b3
+RIM-COD-URL-3: BiliBerry-3.cod
+RIM-COD-Size-3: 78860
+RIM-COD-SHA1-3: 73 e6 30 aa 62 72 cc e0 2f 3c 16 0d 62 71 ed 2f 03 a6 8b df
+RIM-COD-URL-4: BiliBerry-4.cod
+RIM-COD-Size-4: 81212
+RIM-COD-SHA1-4: 0f f4 c8 b4 47 11 65 da d5 18 25 ef ab cf 89 92 c5 d0 36 9d
+RIM-COD-URL-5: BiliBerry-5.cod
+RIM-COD-Size-5: 92432
+RIM-COD-SHA1-5: 1e d9 38 4d a1 cd 00 02 e1 d0 dd 5b ff a1 8f 95 93 6d bb 18
+RIM-COD-URL-6: BiliBerry-6.cod
+RIM-COD-Size-6: 92864
+RIM-COD-SHA1-6: a4 a2 1c 68 57 fe 80 c5 68 69 9b 7e ed 56 93 9b 6b 98 a1 0c
+RIM-COD-URL-7: BiliBerry-7.cod
+RIM-COD-Size-7: 83812
+RIM-COD-SHA1-7: 31 bf 47 68 7c 8d fb 26 a0 e4 94 5b c3 54 42 1d b3 a1 c7 6a
+RIM-COD-URL-8: BiliBerry-8.cod
+RIM-COD-Size-8: 38448
+RIM-COD-SHA1-8: 46 e1 89 eb 05 ff a6 0e ca cf bd 55 d5 d4 4c c4 97 49 bd 4f
+RIM-MIDlet-Icon-1-1: icon.png
