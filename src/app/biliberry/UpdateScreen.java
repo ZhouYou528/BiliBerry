@@ -323,8 +323,9 @@ final class UpdatePanel extends BerryField {
         int h=compact?50:64;
         card(g,20,button(),w-40,h,locked?Pink.FOCUS:Pink.MAIN,locked?Pink.LINE:Pink.MAIN);
         int actionWidth=med.getAdvance(action),actionX=Math.max(25,(w-actionWidth-key.getAdvance(amount))/2);
-        text(g,action,actionX,button()+(h-28)/2,w-actionX-20,med,Pink.INK);
-        if(amount.length()>0)text(g,amount,actionX+actionWidth,button()+(h-24)/2,w-actionX-actionWidth-20,key,Pink.INK);
+        int actionColor=locked?Pink.INK:Pink.ON_PINK;
+        text(g,action,actionX,button()+(h-28)/2,w-actionX-20,med,actionColor);
+        if(amount.length()>0)text(g,amount,actionX+actionWidth,button()+(h-24)/2,w-actionX-actionWidth-20,key,actionColor);
         foot(g,locked?"Back  取消":exit?"X 退出并继续安装    Back 返回":queued?"回车 / Back 返回":
             (beta!=null?"S 正式   B 内测   ":"")+(ready?"I 安装   ":offer?"D 下载   ":"")+"R 刷新   Back 返回");
     }
@@ -334,7 +335,7 @@ final class UpdatePanel extends BerryField {
         boolean ready=row.files!=null,empty="暂无内测包".equals(row.error);
         int h=rowHeight(),top=dual?Math.max(5,(h-70)/2):Math.max(10,(h-130)/2);
         int left=dual?67:41;
-        card(g,20,y,w-40,h,dual && focus?0xFFF0F5:Pink.WHITE,dual && focus?Pink.ACCENT:Pink.LINE);
+        card(g,20,y,w-40,h,dual && focus?Pink.WASH:Pink.WHITE,dual && focus?Pink.ACCENT:Pink.LINE);
         if(dual){
             int cy=y+top+14;
             g.setColor(Pink.tone(focus?Pink.WINE:0xB89DA9));

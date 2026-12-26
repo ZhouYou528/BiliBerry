@@ -9,13 +9,15 @@ import net.rim.device.api.system.Bitmap;
 final class Pink {
     static final int MAIN=0xFB7299, ACCENT=0xFF6699, INK=0x3F1D30, WINE=0x9B1E50,
                      SECOND=0x785963, BASE=0xFFF6F9, FOCUS=0xFFDFE9, LINE=0xF5D9E3, WHITE=0xFFFFFF;
+    // Text on solid pink stays dark, even when normal surface text switches to white.
+    static final int ON_PINK=0x3F1D31, WASH=0xFFF1F5;
     static boolean dark(){return Preferences.get(Preferences.THEME)!=0;}
     static int tone(int c){
         if(!dark())return c;
         switch(c){
             case WHITE:return 0x22212B;
             case BASE:return 0x16161E;
-            case FOCUS:case 0xFFF1F5:return 0x49303E;
+            case FOCUS:case WASH:return 0x49303E;
             case 0xF7EDF2:case 0xF8E8EF:case 0xF5F5F8:case 0xF2F2F6:return 0x302C39;
             case LINE:case 0xECECF0:case 0xEEEAF0:return 0x443747;
             case INK:case 0x24232B:case 0x24232C:case 0x2F202B:case 0x433A45:case 0x514C59:return 0xF9F4FA;
@@ -87,7 +89,7 @@ abstract class BerryField extends Field {
         rect(g,0,0,w,getHeight(),Pink.BASE);
         rect(g,0,0,w,66,onPink?Pink.MAIN:Pink.WHITE);
         drawBrand(g,onPink);
-        right(g,caption,w-23,21,key,onPink?0x3F1D31:Pink.SECOND);
+        right(g,caption,w-23,21,key,onPink?Pink.ON_PINK:Pink.SECOND);
     }
     private Font compact;
     void foot(Graphics g,String hint){

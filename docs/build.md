@@ -54,6 +54,12 @@ python3 tools/release.py --zip
 3. 内测需单独确认版本。获准后只将 `build/beta-ota/版本号/` 下的 `beta/v版本号/` 与 `beta.bin` 同步到 OTA 分支根目录。此时不修改正式清单或创建 Release。
 4. 实机通过后，用 `node tools/beta.mjs verify "$BETA_KEY_FILE" 版本号` 对比已测试的密文、原始安装目录和正式清单，核对清单摘要。经该版本正式发布确认后再用这些原文件发布，不重新编译。以上命令均只操作本地文件。
 
+## 视频连接测试
+
+主程序在构建时从 `vendor/BC-GCM-1.87.zip` 提取独立的 GCM 组件，仅用于视频主备 CDN。该归档保留了上游 `bcprov-jdk14-1.87-sources.jar` 的 15 个原始源码文件，包含许可文本。上游源码包 SHA-256 为 `78da93aadb922f3a8314d20c7040fdbb02d032b5877a771047f4a1ef8b5308a8`。构建脚本 [media_tls.py](../tools/media_tls.py) 校验子集摘要，在独立命名空间编译，并按 CLDC 需要提取辅助方法。SocketTLS 的默认实现继续服务于账号、更新及其他接口。
+
+常规测试检查主备视频域名与其他域名使用的组件。可选运行 `python3 tools/test.py --media-head`，匿名请求公开视频信息并验证视频服务器的 TLS 连接和 HEAD 响应，不读取媒体正文。较大预计算表及接收缓冲会增加活跃连接的内存使用，真机需同时关注长时间播放、拖动、下载暂停与续传。
+
 ## 账号测试
 
 扫码使用 OS 7.1 的 `net_rim_barcodelib` 模块。离线测试用模拟会话检查取消、确认、过期、账号首页切换、分页和退出。可选设置 `ZXING_17_JAR` 指向 Maven Central 的 `com.google.zxing:core:1.7`，再运行测试以解码 640 × 480 登录面板绘制的模拟二维码。桌面库不会进入安装包。

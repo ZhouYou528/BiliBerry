@@ -119,6 +119,8 @@ bbl21.bc.crypto.modes.gcm.GCMExponentiator
 bbl21.bc.crypto.modes.gcm.GCMMultiplier
 bbl21.bc.crypto.modes.gcm.GCMUtil
 bbl21.bc.crypto.modes.gcm.Tables8kGCMMultiplier
+bbl21.bc.media.crypto.modes.GCMBlockCipher
+bbl21.bc.media.crypto.modes.gcm.Tables64kGCMMultiplier
 bbl21.bc.crypto.params.AEADParameters
 bbl21.bc.crypto.params.AsymmetricKeyParameter
 bbl21.bc.crypto.params.DHKeyParameters

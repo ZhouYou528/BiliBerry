@@ -8,6 +8,7 @@ import net.rim.device.api.media.control.AdvancedVideoControl;
 import net.rim.device.api.ui.Field;
 import net.rim.device.api.ui.Graphics;
 import net.rim.device.api.ui.TouchEvent;
+import net.rim.device.api.ui.Keypad;
 import net.rim.device.api.ui.container.ComponentCanvas;
 import javax.microedition.rms.RecordStore;
 
@@ -21,6 +22,8 @@ public final class PlaybackTest implements InvocationHandler {
     private Player engine;
     private volatile long time=40000;
     private boolean rejectSeek,rejectResize;
+    private volatile int volume=98;
+    private volatile boolean muted,noVolume;
     private int sourceWidth=640,sourceHeight=360;
     private Field videoField;
     public Object invoke(Object proxy,Method method,Object[] args) throws Exception {
@@ -29,7 +32,18 @@ public final class PlaybackTest implements InvocationHandler {
         if ("getControl".equals(n)) {
             events.add("control:"+args[0]);
             if (!supported) return null;
+            if(args[0].toString().endsWith("VolumeControl")){
+                if(noVolume)return null;
+                return Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class[]{javax.microedition.media.control.VolumeControl.class},this);
+            }
             return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ VideoControl.class },this);
+        }
+        if("getLevel".equals(n))return Integer.valueOf(volume);
+        if("isMuted".equals(n))return Boolean.valueOf(muted);
+        if("setMute".equals(n)){muted=((Boolean)args[0]).booleanValue();events.add("mute:"+muted);return null;}
+        if("setLevel".equals(n)){
+            volume=((Integer)args[0]).intValue();events.add("volume:"+volume);return args[0];
         }
         if ("initDisplayMode".equals(n)) {
             attached=true;events.add("display:"+args[0]); return videoField=new Field();
@@ -120,6 +134,20 @@ public final class PlaybackTest implements InvocationHandler {
             PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
             check(bar.touchEvent(new net.rim.device.api.ui.TouchEvent(320,20)));expect("seek:158000000");
             check(bar.touchEvent(new TouchEvent(588,46)));expect("seek:168000000");
+            Graphics g=new Graphics();bar.render(g,640,480);
+            check(view.touchEvent(new TouchEvent(TouchEvent.DOWN,88,380)));
+            check(view.touchEvent(new TouchEvent(TouchEvent.MOVE,320,230)));
+            check(view.touchEvent(new TouchEvent(TouchEvent.CLICK,320,230)));
+            bar.tick(168000L,0,true);g.labels.clear();bar.render(g,640,480);
+            check(g.labels.contains(PlayerBar.clock(158)) && events.isEmpty());
+            check(view.touchEvent(new TouchEvent(TouchEvent.UP,639,475)));expect("seek:316000000");
+            check(view.touchEvent(new TouchEvent(320,380)));
+            check(bar.touchEvent(new TouchEvent(TouchEvent.DOWN,400,20)));
+            check(bar.touchEvent(new TouchEvent(TouchEvent.CANCEL,-1,-1)));
+            check(!bar.touchEvent(new TouchEvent(TouchEvent.UP,88,20)));
+            check(bar.touchEvent(new TouchEvent(TouchEvent.DOWN,500,20)));
+            check(bar.touchEvent(new TouchEvent(TouchEvent.MOVE,0,48)));
+            check(bar.touchEvent(new TouchEvent(TouchEvent.UP,-1,-1)));expect("seek:0");
             check(view.onMenu(0) && app.menus==1);view.menuVisible(true);view.menuVisible(false);
         }
         check(view.keyChar(' ',0,0));expect("start");
@@ -151,6 +179,25 @@ public final class PlaybackTest implements InvocationHandler {
     private void closeOnline(Playback view)throws Exception{
         view.onClose();expect("removePlayerListener");expect("close");playbackThread.join(3000);
         check(!playbackThread.isAlive() && events.isEmpty());
+    }
+    private void volumeKeys()throws Exception{
+        Playback view=playOnline();
+        check(!view.keyDown('j',0));
+        check(view.keyDown(Keypad.KEY_VOLUME_UP,0));expect("control:VolumeControl");expect("volume:100");
+        check(view.keyRepeat(Keypad.KEY_VOLUME_DOWN,0));expect("control:VolumeControl");expect("volume:95");
+        check(view.keyChar('F',0,0));expect("setDisplaySize");
+        volume=2;
+        check(view.keyDown(Keypad.KEY_VOLUME_DOWN,0));expect("control:VolumeControl");expect("volume:0");
+        muted=true;volume=95;
+        check(view.keyDown(Keypad.KEY_VOLUME_UP,0));expect("control:VolumeControl");expect("volume:5");expect("mute:false");
+        check(view.onClose());expect("setDisplaySize");
+        noVolume=true;
+        check(view.keyDown(Keypad.KEY_VOLUME_DOWN,0));expect("control:VolumeControl");
+        expect("control:javax.microedition.media.control.VolumeControl");
+        check(view.keyChar(' ',0,0));expect("stop");
+        check(!view.keyDown(Keypad.KEY_VOLUME_UP,0));
+        closeOnline(view);
+        System.out.println("PASS / side keys, repeat, muted start, bounds, fullscreen and unavailable control");
     }
     private void enhancements()throws Exception{
         RecordStore.playerData=new byte[]{0,1,2,2,1,1,4};
@@ -554,6 +601,10 @@ public final class PlaybackTest implements InvocationHandler {
         check(Manager.mode==3);
         view.keyChar(' ',0,0);expect("stop");
         Preferences.bind(1,'r');view.keyChar('r',0,0);expect("seek:10000000");Preferences.reset();
+        check(view.keyDown(Keypad.KEY_VOLUME_DOWN,0));expect("control:VolumeControl");expect("volume:93");
+        PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
+        check(bar.touchEvent(new TouchEvent(TouchEvent.DOWN,100,20)));
+        check(bar.touchEvent(new TouchEvent(TouchEvent.UP,320,20)));expect("seek:158000000");
         view.keyChar(' ',0,0);expect("start");view.cancel();
         expect("removePlayerListener");expect("close");t.join(3000);waitWriter(app);
         check(!t.isAlive() && FeedSocket.sent.isEmpty());
@@ -571,6 +622,7 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().exercise(2,false,false,true);
         new PlaybackTest().seeks(false);
         new PlaybackTest().seeks(true);
+        new PlaybackTest().volumeKeys();
         new PlaybackTest().enhancements();
         new PlaybackTest().fullscreen();
         new PlaybackTest().verticalFullscreen();

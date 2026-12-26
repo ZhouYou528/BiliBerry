@@ -12,10 +12,14 @@ TOKENS=re.compile(rb'\b(?:'+b'|'.join(GROUP)+rb')\b')
 def grouped(data):
     return TOKENS.sub(lambda m:GROUP[m.group()],data)
 
-def vendor(root, home, api, call, out):
+def vendor(root, home, api, call, out, media=True):
     src=root/'vendor/SocketTLS.zip'
     if hashlib.sha256(src.read_bytes()).hexdigest()!=SHA:raise ValueError('Unexpected SDK archive')
-    key=hashlib.sha256(Path(__file__).read_bytes()+Path(profiles.__file__).read_bytes()
+    extra=b''
+    if media:
+        import media_tls
+        archive,extra=media_tls.checked(root)
+    key=hashlib.sha256(extra+Path(__file__).read_bytes()+Path(profiles.__file__).read_bytes()
                        +Path(transport.__file__).read_bytes()+Path(transport.client_layout.__file__).read_bytes()
                        +Path(transport.hello_layout.__file__).read_bytes()
                        +Path(transport.hello_steps.__file__).read_bytes()).hexdigest()[:12]
@@ -43,7 +47,9 @@ def vendor(root, home, api, call, out):
                     data=z.read(name)
                     if item==profiles.SEC+'SECNamedCurves.java':
                         stage(profiles.JAVA,profiles.select_profiles(data))
-                    stage(item,transport.adapt(item,profiles.bind_profiles(item,data)))
+                    data=transport.adapt(item,profiles.bind_profiles(item,data))
+                    stage(item,media_tls.pool(item,data) if media else data)
+        if media:media_tls.emit(archive,stage)
         (w/'sources.list').write_text('\n'.join(names))
         call(home/'bin/javac','-source','1.4','-target','1.4','-Xlint:-options','-encoding','UTF-8',
              '-bootclasspath',api,'-d',cl,'@sources.list',cwd=w)

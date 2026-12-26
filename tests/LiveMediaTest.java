@@ -14,7 +14,19 @@ public final class LiveMediaTest {
         ApiTLS peer=new ApiTLS(host);
         BBClient client=peer.connect(socket.getInputStream(),socket.getOutputStream(),random);
         if(peer.trace().indexOf("C04 verified")<0)throw new AssertionError("certificate");
+        MediaTlsTest.checkSession(client,MediaUrl.allowed(host));
         return client;
+    }
+    private static void head(MediaUrl url,VideoInfo info)throws Exception{
+        try{
+            BBClient c=open(url.host);
+            String request="HEAD "+url.path+" HTTP/1.1\r\nHost: "+url.host+PlayInfo.headers(info.id);
+            c.getOutputStream().write(request.getBytes("UTF-8"));c.getOutputStream().flush();
+            byte[] status=new byte[12];
+            new DataInputStream(c.getInputStream()).readFully(status);
+            if(!new String(status,"US-ASCII").endsWith(" 200"))throw new AssertionError("CDN HEAD");
+            System.out.println("PASS / authenticated media TLS and CDN HEAD (no body)");
+        }finally{socket.close();}
     }
     private static void check(MediaUrl url,VideoInfo info,int size)throws Exception{
         byte[] first=new byte[256];
@@ -46,6 +58,11 @@ public final class LiveMediaTest {
             media=PlayInfo.request(c.getInputStream(),c.getOutputStream(),video);
         }finally{socket.close();}
         System.out.println("PASS / metadata + first part, 360p MP4 / "+media.bytes+" bytes");
+        if(args.length!=0 && "--head".equals(args[0])){
+            head(media.primary,video);
+            if(media.backup!=null)head(media.backup,video);
+            return;
+        }
         check(media.primary,video,media.bytes);
         if(media.backup!=null)check(media.backup,video,media.bytes);
     }

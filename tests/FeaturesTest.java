@@ -64,7 +64,9 @@ final class FeaturesTest {
         System.out.println("PASS / settings shortcuts, touch, trackpad, layout apply and cancel, style return and last row");
         s.keyChar('A',0,0);s.keyChar('n',0,0);s.keyChar('j',0,0);s.keyChar('n',0,0);
         ok(Pink.tone(Pink.BASE)!=Pink.BASE && !UiText.t("设置").equals("设置"));
+        ok(UiText.t("音量 70%").equals("音量 70%") && UiText.t("播放器不支持音量调节").equals("播放器不支援音量調節"));
         s.keyChar('n',0,0);ok(UiText.t("设置").equals("Settings"));
+        ok(UiText.t("音量 70%").equals("Volume 70%") && UiText.t("播放器不支持音量调节").equals("Volume unavailable"));
         s.list.paint(new Graphics());s.onClose();s.keyChar('h',0,0);s.keyChar('\r',0,0);
         s.keyChar('m',0,0);ok(Preferences.key('j')=='J');
         s.keyChar('L',0,0);ok(Preferences.action('l')=='j' && Preferences.action('j')=='l');

@@ -26,6 +26,10 @@ final class PlayerFlowTest {
         n.onClose();ok(!p.picking);
         n.play();Playback view=(Playback)app.getActiveScreen();
         app.playerSettings();PlayerMenu m=(PlayerMenu)app.getActiveScreen();
+        ok(m.keyDown(4096,0) && m.keyRepeat(4097,0) && view.volumeKeys==2);
+        ok(!m.keyDown('j',0) && !m.keyRepeat('l',0));
+        PlayerMenu settings=new PlayerMenu(app,new PlayerPrefs());
+        ok(!settings.keyDown(4096,0) && !settings.keyRepeat(4097,0));
         paint(m,new Graphics());
         m.keyChar('v',0,0);ok(app.getActiveScreen()==m);
         m.keyChar('k',0,0);m.keyChar('\r',0,0);
@@ -63,6 +67,8 @@ final class PlayerFlowTest {
     }
 }
 final class Playback extends MainScreen {
+    int volumeKeys;
+    boolean volumeKey(int code){if(code!=4096 && code!=4097)return false;volumeKeys++;return true;}
     int requestedPart=-1,openPage=1;
     String requestedEpisode="";
     boolean stopped;

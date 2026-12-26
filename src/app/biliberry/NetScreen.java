@@ -583,7 +583,7 @@ final class ProgressPanel extends BerryField {
             int playWidth=info.multipart?259:428;
             card(g,20,315,playWidth,58,Pink.MAIN,Pink.MAIN);
             String action=resume>0?"续播  "+VideoInfo.clock(resume):"播放视频";
-            text(g,"▶   "+action,46,330,playWidth-42,med,Pink.INK);
+            text(g,"▶   "+action,46,330,playWidth-42,med,Pink.ON_PINK);
             if(info.multipart){
                 card(g,291,315,157,58,Pink.WHITE,Pink.LINE);
                 text(g,"D   选集",324,332,112,key,Pink.INK);

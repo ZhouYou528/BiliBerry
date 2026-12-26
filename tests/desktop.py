@@ -14,7 +14,7 @@ def compile_test(folder, javac, api, root, call):
             public static int getWidth(){return 640;}
             public static int getHeight(){return 480;}
         }''',
-        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32; public static char map(int c){return (char)c;} public static int key(int c){return c;} }',
+        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32,KEY_VOLUME_UP=4096,KEY_VOLUME_DOWN=4097; public static char map(int c){return (char)c;} public static int key(int c){return c;} }',
         'net.rim.device.api.ui.Field':'''public class Field {
             public static final long NON_FOCUSABLE=0;
             private int width,height;
@@ -50,8 +50,10 @@ def compile_test(folder, javac, api, root, call):
         }''',
         'net.rim.device.api.system.Bitmap':'public class Bitmap {}',
         'net.rim.device.api.ui.TouchEvent':'''public class TouchEvent {
-            public static final int CLICK=1; private int x,y; public TouchEvent(int x,int y){this.x=x;this.y=y;}
-            public int getEvent(){return CLICK;} public int getX(int i){return x;} public int getY(int i){return y;}
+            public static final int CLICK=1,DOWN=2,MOVE=3,UP=4,CANCEL=5;
+            private int type,x,y; public TouchEvent(int x,int y){this(CLICK,x,y);}
+            public TouchEvent(int t,int x,int y){type=t;this.x=x;this.y=y;}
+            public int getEvent(){return type;} public int getX(int i){return x;} public int getY(int i){return y;}
         }''',
         'net.rim.device.api.ui.Graphics':'''public class Graphics {
             public int alpha=255,draws,x,y,opacity,color,shadow;
@@ -107,6 +109,7 @@ def compile_test(folder, javac, api, root, call):
             public void add(net.rim.device.api.ui.Field f){videos++;}
             public void delete(net.rim.device.api.ui.Field f){videos--;}
             protected boolean keyChar(char c,int flags,int time){return false;}
+            protected boolean keyDown(int code,int time){return false;}
             protected boolean keyRepeat(int code,int time){return false;}
         }''',
         'javax.microedition.media.protocol.DataSource':'''public abstract class DataSource {

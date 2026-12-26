@@ -52,8 +52,11 @@ with tempfile.TemporaryDirectory() as folder:
     w=Path(folder)
     deps=os.pathsep.join(map(str,[jar,API]))
     call(HOME/'bin/javac','-encoding','UTF-8','-classpath',deps,'-d',w,
-         ROOT/'tests/StreamTest.java',ROOT/'tests/LiveMediaTest.java')
+        ROOT/'tests/StreamTest.java',ROOT/'tests/LiveMediaTest.java',ROOT/'tests/MediaTlsTest.java')
     cp=os.pathsep.join(map(str,[w,jar,API]))
+    call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.MediaTlsTest')
+    if '--media-head' in sys.argv:
+        call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.LiveMediaTest','--head')
     call(HOME/'bin/java','-Xmx24m','-Xverify:all','-cp',cp,'app.biliberry.StreamTest',ROOT/'tests')
     if '--media' in sys.argv:
         call(HOME/'bin/java','-Xverify:all','-cp',cp,'app.biliberry.LiveMediaTest')

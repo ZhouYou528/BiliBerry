@@ -34,6 +34,7 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
     private static boolean allowed(String h){return UPDATES.equals(h)||site(h)||GAME.equals(h)||imageHost(h)||CaptionTrack.HOST.equals(h)||MediaUrl.allowed(h);}
     ApiTLS(){this(HOST);}
     ApiTLS(String host){
+        super(MediaCiphers.forHost(host));
         if(!allowed(host))throw new IllegalArgumentException("host");
         this.host=host;
     }
@@ -163,6 +164,7 @@ final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTl
         BBClient session=openProtocol(in,out,random);
         mark("T09 connect");
         session.connect(this);
+        if(MediaUrl.allowed(host))session.enableMediaBuffer();
         mark("T20 ready");
         return session;
     }

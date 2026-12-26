@@ -22,11 +22,13 @@ final class UiText {
         if(labels==null || text==null || text.length()>70)return text;
         String label=(String)labels.get(text);
         if(label!=null)return label;
+        if(text.startsWith("音量 "))return t("音量")+text.substring(2);
         if(text.startsWith("‹  "))return "‹  "+t(text.substring(3));
         return text;
     }
     private static void load(){
         labels=new Hashtable(257);
+        read("音量|音量|Volume|播放器不支持音量调节|播放器不支援音量調節|Volume unavailable|");
         read("J/K 选择   回车 打开   Back 返回|J/K 選擇   回車 開啟   Back 返回|J/K Select   Enter Open   Back Return|J 下   K 上   回车 应用   Back 取消|J 下   K 上   回車 套用   Back 取消|J/K Select   Enter Apply   Back Cancel|");
         read("列表|列表|List|2 列 × 2 行|2 欄 × 2 行|2 × 2|3 列 × 2 行|3 欄 × 2 行|3 × 2|3 列 × 3 行|3 欄 × 3 行|3 × 3|3 条 · 标题和 UP 主|3 條 · 標題和 UP 主|3 videos · Title and creator|4 个视频 · 大封面|4 個影片 · 大封面|4 videos · Large covers|6 个视频 · 两行标题|6 個影片 · 兩行標題|6 videos · Two-line titles|9 个视频 · 紧凑|9 個影片 · 緊湊|9 videos · Compact|");
         read("机身存储|機身儲存|Device storage|机身|機身|Phone|SD 卡|SD 卡|SD card|总容量|總容量|Total|离线已用|離線已用|Downloaded|下载上限|下載上限|Limit|不限|不限|No limit|");

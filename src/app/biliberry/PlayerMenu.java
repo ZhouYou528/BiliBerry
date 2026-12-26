@@ -32,6 +32,12 @@ final class PlayerMenu extends MainScreen {
         return true;
     }
 
+    protected boolean keyDown(int code,int time){
+        return (choices.playing!=null && choices.playing.volumeKey(code)) || super.keyDown(code,time);
+    }
+    protected boolean keyRepeat(int code,int time){
+        return (choices.playing!=null && choices.playing.volumeKey(code)) || super.keyRepeat(code,time);
+    }
     private static final class Options extends BerryField {
         private static final int TOP=169,ROW=51;
         private final PlayerMenu menu;

@@ -5,6 +5,7 @@ import javax.microedition.media.Manager;
 import javax.microedition.media.Player;
 import javax.microedition.media.PlayerListener;
 import javax.microedition.media.control.VideoControl;
+import javax.microedition.media.control.VolumeControl;
 import net.rim.device.api.media.control.AdvancedVideoControl;
 import net.rim.device.api.system.Display;
 import net.rim.device.api.ui.Field;
@@ -107,6 +108,8 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     private volatile boolean menuOpen;
     private volatile boolean queued,buffering;
     private int seekTo=-1;
+    private int volumeDelta;
+    private volatile boolean volumeUnavailable;
     private long nextUpdate,pausedAt=-1;
     private boolean usKnown;
     private final int resume;
@@ -201,13 +204,16 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     }
     protected boolean touchEvent(TouchEvent e){
         if(full && e.getEvent()==TouchEvent.CLICK){toggleFull();return true;}
+        // Capture at screen level so dragging outside the status field still ends the seek.
+        if(!full && !menuOpen && !audioOnly && bar!=null &&
+            bar.trackTouch(e,Display.getHeight()-bar.getHeight()))return true;
         return super.touchEvent(e);
     }
     void redrawOverlay(int y,int height){if(surface!=null)surface.redraw(y,height);}
     void menuVisible(boolean open){
         synchronized(gate){menuOpen=open;gate.notifyAll();}
         if(bar==null || cancelled || !displaying)return;
-        if(open)setOverlay(0);
+        if(open){bar.cancelDrag();setOverlay(0);}
         else bar.apply();
     }
     public boolean onMenu(int instance){
@@ -237,7 +243,21 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
         return super.keyChar(c,flags,time);
     }
+    boolean volumeKey(int code){
+        int key=Keypad.key(code);
+        if(key!=Keypad.KEY_VOLUME_UP && key!=Keypad.KEY_VOLUME_DOWN)return false;
+        synchronized(gate){
+            if(cancelled || !displaying || volumeUnavailable)return false;
+            volumeDelta=Math.max(-100,Math.min(100,volumeDelta+(key==Keypad.KEY_VOLUME_UP?5:-5)));
+            gate.notifyAll();
+        }
+        return true;
+    }
+    protected boolean keyDown(int code,int time){
+        return volumeKey(code) || super.keyDown(code,time);
+    }
     protected boolean keyRepeat(int code, int time) {
+        if(volumeKey(code))return true;
         if(Keypad.key(code)==Keypad.KEY_SPACE)return true;
         char k=Preferences.action(Keypad.map(code));
         if(online!=null && (k=='j'||k=='l')){
@@ -397,22 +417,47 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             }
         });
     }
+    // MMAPI calls stay on the player thread, including while paused.
+    private void adjustVolume(Player p,int delta){
+        if(volumeUnavailable)return;
+        try{
+            VolumeControl v=(VolumeControl)p.getControl("VolumeControl");
+            if(v==null)v=(VolumeControl)p.getControl("javax.microedition.media.control.VolumeControl");
+            if(v!=null){
+                boolean muted=v.isMuted();
+                int level=muted?0:v.getLevel();
+                if(level>=0){
+                    int target=Math.max(0,Math.min(100,level+delta));
+                    if(!muted || target>0){
+                        level=v.setLevel(target);
+                        if(muted && level>0)v.setMute(false);
+                    }
+                    seekStatus("音量 "+level+"%");
+                    return;
+                }
+            }
+        }catch(Exception failed){LogBook.failure("PLAYER volume",failed);}
+        volumeUnavailable=true;
+        seekStatus("播放器不支持音量调节");
+    }
     private void playLoop(Player p) throws Exception {
         boolean paused=false;
         long duration=seconds;
         long budget=online==null?25000L:duration==0?Long.MAX_VALUE:duration*1000L+120000L;
         long previous=System.currentTimeMillis();
         for (;;) {
-            boolean next;int jump,to;
+            boolean next;int jump,to,volume;
             synchronized(gate) {
-                if (!cancelled && !ended && asyncError==null && (wantPause || menuOpen)==paused && seekBy==0 && seekTo<0){
+                if (!cancelled && !ended && asyncError==null && (wantPause || menuOpen)==paused && seekBy==0 && seekTo<0 && volumeDelta==0){
                     gate.wait(250);
                 }
                 if (cancelled) return;
                 if (asyncError!=null) throw new Exception(asyncError);
                 if (ended) return;
                 next=wantPause || menuOpen;jump=seekBy;seekBy=0;to=seekTo;seekTo=-1;
+                volume=volumeDelta;volumeDelta=0;
             }
+            if(volume!=0)adjustVolume(p,volume);
             long now=System.currentTimeMillis();
             if(!paused && online!=null && !buffering){
                 int event=Breaks.advance(now-previous,now);

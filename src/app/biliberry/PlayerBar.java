@@ -10,6 +10,8 @@ final class PlayerBar extends BerryField {
     static final int NORMAL_HEIGHT=120;
     private static final int FULL_LEFT=382,SEEK_LEFT=472;
     private boolean hidden;
+    private int preview=-1;
+    private long ignoreClickUntil;
     private final BiliBerry app;
     private final Font regular=Font.getDefault().derive(Font.PLAIN,17);
     private final Font bold=Font.getDefault().derive(Font.BOLD,18);
@@ -44,6 +46,7 @@ final class PlayerBar extends BerryField {
     }
     void setHidden(boolean hide){
         if(hidden==hide)return;
+        if(hide)cancelDrag();
         hidden=hide;updateLayout();invalidate();
     }
     static String clock(int s){
@@ -87,6 +90,7 @@ final class PlayerBar extends BerryField {
     boolean infoVisible(){return infoPanel;}
     String subtitleState(){return subtitles!=null?"已开启":pending || task!=null?"加载中":"关闭";}
     void suspend(){
+        cancelDrag();
         stopComments();
         if(task!=null){task.stop();task=null;pending=true;}
         text.close();
@@ -154,6 +158,7 @@ final class PlayerBar extends BerryField {
     void notifyUser(String value){note=value;until=System.currentTimeMillis()+2600L;refresh();}
     void close(){
         if(closed)return;
+        cancelDrag();
         closed=true;stopComments();if(task!=null)task.stop();task=null;subtitles=null;text.close();prefs.save();
     }
     void apply(){
@@ -183,14 +188,52 @@ final class PlayerBar extends BerryField {
         if(!prefs.save())notifyUser("设置仅本次生效");
         return true;
     }
-    protected boolean navigationClick(int status,int time){return view.keyChar(' ',0,time);}
+    protected boolean navigationClick(int status,int time){return preview>=0 || view.keyChar(' ',0,time);}
+    void cancelDrag(){
+        if(preview<0)return;
+        preview=-1;
+        ignoreClickUntil=System.currentTimeMillis()+300L;
+        invalidate();
+    }
+    boolean trackTouch(TouchEvent e,int top){
+        if(hidden || closed || duration<=1)return false;
+        int type=e.getEvent();
+        if(type==TouchEvent.CANCEL){
+            boolean active=preview>=0;
+            cancelDrag();
+            return active;
+        }
+        if(type==TouchEvent.DOWN)ignoreClickUntil=0;
+        if(preview<0){
+            if(type!=TouchEvent.DOWN && type!=TouchEvent.CLICK)return false;
+            if(type==TouchEvent.CLICK && System.currentTimeMillis()<ignoreClickUntil)return true;
+            int x=e.getX(1),y=e.getY(1)-top;
+            if(y<0 || y>=38 || x<LEFT-12 || x>RIGHT+12)return false;
+            int target=Math.min(duration-1,at(x,duration));
+            if(type==TouchEvent.CLICK)view.scrub(target);
+            else{preview=target;invalidate();}
+            return true;
+        }
+        // CLICK can arrive before UP on a SurePress screen. Only UP commits the drag.
+        if(type==TouchEvent.MOVE || type==TouchEvent.UP){
+            int x=e.getX(1);
+            int target=x==-1?preview:Math.min(duration-1,at(x,duration));
+            if(type==TouchEvent.UP){
+                cancelDrag();
+                view.scrub(target);
+            }else if(preview!=target){
+                preview=target;invalidate();
+            }
+        }
+        return true;
+    }
     protected boolean touchEvent(TouchEvent e){
+        if(trackTouch(e,0))return true;
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
         int x=e.getX(1),y=e.getY(1);
         if(hidden)return false;
-        if(y<38){
-            if(x>=LEFT-12 && x<=RIGHT+12 && duration>1)view.scrub(at(x,duration));
-        }else if(y<63){
+        if(y<38)return true;
+        if(y<63){
             if(infoPanel){toggleInfo();return true;}
             if(comments!=null){
                 if(x>=550)toggleComments();else comments.move(x>=399 && x<473?-1:1);
@@ -234,15 +277,16 @@ final class PlayerBar extends BerryField {
     }
     protected void paint(Graphics g){
         if(hidden)return;
-        String now=clock(second),line=message();
+        String now=clock(preview>=0?preview:second),line=message();
         rect(g,0,0,640,NORMAL_HEIGHT,BASE);
         center(g,now,2,8,84,now.length()>6?tiny:bold,INK);
         center(g,end,554,8,84,end.length()>6?tiny:regular,SOFT);
-        int w=RIGHT-LEFT,px=played*w/1000;
+        int w=RIGHT-LEFT,px=(preview>=0?progress(preview*1000L,duration):played)*w/1000;
         pill(g,LEFT,17,w,6,TRACK);
         pill(g,LEFT,17,loaded*w/1000,6,READY);
         pill(g,LEFT,17,px,6,ACCENT);
-        pill(g,LEFT+px-7,13,14,14,ACCENT);
+        if(preview>=0)pill(g,LEFT+px-10,10,20,20,ACCENT);
+        else pill(g,LEFT+px-7,13,14,14,ACCENT);
         boolean info=line.length()>0;
         boolean caption=note.length()==0 && !(waiting && !paused) && !pending && (captionOverlay || cue.length()==0) && text.captionColor()>=0;
         if(infoPanel)center(g,note.length()>0?note:view.stats(),8,37,624,regular,ACCENT);

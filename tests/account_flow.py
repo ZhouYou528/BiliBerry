@@ -100,6 +100,7 @@ def run_flow(folder, home, jar, root, call):
             protected void setPosition(int x,int y){}
             protected void layoutDelegate(int w,int h){delegate.layout(w,h);}
             protected void setPositionDelegate(int x,int y){panelX=x;panelY=y;}
+            protected boolean keyDown(int key,int time){return false;}
             protected boolean keyRepeat(int key,int time){return false;}
             public void appear(){onExposed();} public void hide(){onObscured();}
             public boolean onMenu(int instance){return false;}
