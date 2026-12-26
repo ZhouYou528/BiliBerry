@@ -12,7 +12,7 @@
 
 ## 安装与更新
 
-当前正式版为 **[1.7.3](https://github.com/ZhouYou528/BiliBerry/releases/tag/v1.7.3)**，管理员内测版为 **1.7.5**。公开下载和普通用户的在线更新均使用正式版。
+当前正式版为 **[1.7.3](https://github.com/ZhouYou528/BiliBerry/releases/tag/v1.7.3)**，管理员内测版为 **1.7.6**。公开下载和普通用户的在线更新均使用正式版。
 
 1. 下载 [BiliBerry-1.7.3.zip](https://github.com/ZhouYou528/BiliBerry/releases/download/v1.7.3/BiliBerry-1.7.3.zip)。**从 0.9.7 或更早版本升级，需要手动安装一次**，以切换到新的更新地址。
 2. 解压并把整个文件夹复制到手机。保留同一目录下的 `BiliBerry.jad` 和全部 9 个 `.cod` 文件，用文件管理器打开 `BiliBerry.jad`，按系统提示完成安装。
@@ -20,7 +20,7 @@
 
 从 0.9.8 起，启动后在首页停留约 6 秒会自动检查更新。也可以按 `U` 打开更新页，`R` 刷新，`D` 下载安装文件，校验通过后按 `I` 调起系统安装程序。请允许文件访问。
 
-已激活的管理员可同时查看正式版和内测版。按 `B` 选内测版，按 `S` 切回正式版，也可以点选卡片或滑动触控板。选择会保留到下次启动，切换时不会自动下载或降级。
+已激活的管理员可同时查看正式版和内测版。按 `B` 选内测版，按 `S` 切回正式版，也可以点选卡片或滑动触控板。粉色边框和实心圆表示当前选中的版本。选择会保留到下次启动，切换时不会自动下载或降级。
 
 更新卡片会显示相对上一个正式版的简短说明。1.0.0 客户端尚不显示说明，仍可正常升级。
 
@@ -66,7 +66,7 @@
 
 点按进度条可跳转。粉色表示已播放，浅灰色按已缓冲的文件字节估算。跳转精度取决于视频源和系统播放器。
 
-**管理员内测版 1.7.5**　在线和离线播放时，可按机身音量键调节音量，长按连续调节，全屏时也可用。拖动进度条可预览时间，松手跳转。全屏时先点画面显示控制栏。
+**管理员内测版 1.7.6**　在线和离线播放时，可按机身音量键调节音量，长按连续调节，全屏时也可用。拖动进度条可预览时间，松手跳转。全屏时先点画面显示控制栏。
 
 | 播放时按 | 功能 |
 | --- | --- |
@@ -171,7 +171,7 @@
 BiliBerry 使用 BlackBerry Java SDK 7.1 构建。手机通过 Wi-Fi 直接访问 B 站 API 和视频 CDN，无需自建代理或转码服务器。
 
 - **网络与列表**　[ApiTLS](src/app/biliberry/ApiTLS.java) 基于 Bouncy Castle 实现 TLS 1.2，按主机校验证书指纹和有效期。[FeedPages](src/app/biliberry/FeedPages.java) 把接口返回的不同批次合并、去重并按屏分页。空闲时预取相邻两屏的数据和小封面，内存紧张时只保留当前屏。
-- **视频接收**　管理员内测版 1.7.5 在点播和离线下载的主备视频 CDN 连接上使用 Bouncy Castle 1.87 GCM，复用接收缓冲。无需手动设置，活跃连接会多占用一些内存。
+- **视频接收**　管理员内测版 1.7.6 在点播和离线下载的主备视频 CDN 连接上使用 Bouncy Castle 1.87 GCM，复用接收缓冲。活跃连接会多占用一些内存。播放时按 `I` 可查看下载速度和预读量。预读缓冲充足时会暂停下载，此时显示 0 KiB/s 属正常现象。
 - **视频播放**　[MediaConnection](src/app/biliberry/MediaConnection.java) 按近期连接耗时选择主备线路，用 HTTP Range 按需读取 MP4。[MediaBuffer](src/app/biliberry/MediaBuffer.java) 通过 `DataSource` 和 `SourceStream` 把最多 832 KiB 的滚动缓冲交给系统 MMAPI 播放器解码。在线播放和封面使用内存缓存。手动下载时按文件长度续传，核对强 ETag 或已保存的全部字节，完整后才将 `.part` 改名为 `.mp4`。
 - **弹幕与进度**　[LiveText](src/app/biliberry/LiveText.java) 边接收边显示弹幕，在两次播放器报时之间推算文字位置，仅重绘弹幕所在区域。[WatchSync](src/app/biliberry/WatchSync.java) 在后台合并待提交的进度。视频缓冲不足时，弹幕、字幕、热评和进度同步都会让出带宽。
 - **无线更新**　[Ota](src/app/biliberry/Ota.java) 从本仓库的 [ota 分支](https://github.com/ZhouYou528/BiliBerry/tree/ota) 读取版本清单，逐个核对 JAD 和 COD 的长度与 SHA-256 后交给系统安装。
