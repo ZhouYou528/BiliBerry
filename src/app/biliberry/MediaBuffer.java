@@ -43,6 +43,7 @@ final class MediaBuffer implements SourceStream,Runnable {
     private int seeks,requests,reads,jumps,forward;
     private long fetched,blocked;
     private boolean started,ready,closed,ranged;
+    private int warmLimit;
     private String failure;
     static MediaBuffer online(MediaPipe pipe,int size){
         // Retain 384 KiB of history for the MP4 index and 448 KiB of read-ahead.
@@ -62,8 +63,17 @@ final class MediaBuffer implements SourceStream,Runnable {
     private void await()throws IOException{
         try{wait();}catch(InterruptedException e){throw new IOException("interrupted");}
     }
+    // Only the detail screen uses this mode. Feed the same ring and GET that
+    // MMAPI will use. No second buffer, decoder or mandatory index wait.
+    synchronized void preload()throws IOException{
+        check();
+        if(started)return;
+        warmLimit=Math.min(320*1024,buffer.length-history);
+        started=true;new Thread(this).start();
+    }
     synchronized void prime()throws IOException{
         check();
+        if(warmLimit!=0){warmLimit=0;notifyAll();}
         if(!started){started=true;new Thread(this).start();}
         while(!ready){check();await();}
         check();
@@ -92,10 +102,11 @@ final class MediaBuffer implements SourceStream,Runnable {
             int offset,limit,epoch;
             synchronized(this){
                 while(!closed && (position==size || end==size || needsRange(position)
-                        || end-position>=buffer.length-history))await();
+                        || warmLimit!=0 && end>=warmLimit || end-position>=buffer.length-history))await();
                 if(closed)return;
                 offset=end;epoch=generation;
                 limit=Math.min(size-end,Math.min(part.length,buffer.length-history-(end-position)));
+                if(warmLimit!=0)limit=Math.min(limit,warmLimit-end);
             }
             if(current!=epoch || in==null){
                 pipe.release();
@@ -113,7 +124,7 @@ final class MediaBuffer implements SourceStream,Runnable {
                 n=in.read(part,0,limit);
                 if(n<=0)throw new IOException("CDN SHORT");
             }catch(IOException e){
-                if(!ranged || ++retries>2)throw e;
+                synchronized(this){if(closed || warmLimit!=0 || !ranged || ++retries>2)throw e;}
                 in=null;
                 LogBook.note("MEDIA resume at "+offset);
                 continue;
@@ -130,6 +141,7 @@ final class MediaBuffer implements SourceStream,Runnable {
                 System.arraycopy(part,0,buffer,index,chunk);
                 if(chunk<n)System.arraycopy(part,chunk,buffer,0,n-chunk);
                 fetched+=n;end+=n;
+                if(warmLimit!=0)limitPrefix();
                 first=Math.max(first,end-buffer.length);
                 filled=Math.min(end,target);
                 if(!ready){
@@ -144,6 +156,24 @@ final class MediaBuffer implements SourceStream,Runnable {
             if(report)pipe.progress(filled,target);
             if(release){pipe.release();in=null;}
         }
+    }
+    // For fast-start files, stop just after the front moov. Unknown box
+    // layouts only get the usual startup prefix. Never seek speculatively.
+    private void limitPrefix(){
+        int at=0;
+        for(int i=0;i<8 && at+8<=end;i++){
+            int length=(buffer[at]&255)<<24 | (buffer[at+1]&255)<<16 |
+                (buffer[at+2]&255)<<8 | (buffer[at+3]&255);
+            if(length<8)break;
+            if(buffer[at+4]=='m' && buffer[at+5]=='o' && buffer[at+6]=='o' && buffer[at+7]=='v'){
+                warmLimit=(int)Math.min((long)warmLimit,Math.max((long)target,at+(long)length+8192));
+                return;
+            }
+            if(length>4096 || at+length>8192)break;
+            at+=length;
+            if(at+8>end)return;
+        }
+        if(end>=8192)warmLimit=Math.min(warmLimit,target);
     }
     // While parsing an MP4, a player may skip to the end of a box and then
     // rewind. Continue this GET for small gaps, and defer larger GETs until
@@ -226,6 +256,7 @@ final class MediaBuffer implements SourceStream,Runnable {
         return closed || position<first || position>end?0:(end-position)/1024;
     }
     synchronized long downloaded(){return fetched;}
+    synchronized long waitMillis(){return blocked;}
     synchronized String error(){return failure;}
     synchronized String delays(){
         return "read wait "+blocked+"ms GET "+requests+" near "+forward+" far "+jumps;

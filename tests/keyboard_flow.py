@@ -1,6 +1,7 @@
 """Temporary desktop bindings for the 9900 keyboard and CHAPI. Never included in the COD."""
 def bindings(classes,ui):
     from desktop import RMS
+    classes['javax.microedition.media.protocol.DataSource']='public abstract class DataSource {protected DataSource(String locator){}}'
     classes['javax.microedition.rms.RecordStore']=RMS
     classes['javax.microedition.rms.RecordStoreException']='public class RecordStoreException extends Exception {}'
     classes['javax.microedition.rms.RecordStoreNotFoundException']='public class RecordStoreNotFoundException extends RecordStoreException {}'

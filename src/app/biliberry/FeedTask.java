@@ -21,6 +21,7 @@ final class FeedTask {
     private final FeedLane lane;
     private volatile boolean cancelled;
     private volatile boolean speculative;
+    private boolean painting;
     FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){
         this.app=app;this.owner=owner;this.page=page;this.paths=paths;
         account=paths==null && page.personal()?app.account:null;
@@ -36,16 +37,27 @@ final class FeedTask {
         else if(paths!=null)wait(160L);
     }
     void start(){lane.submit(this);}
-    private void image(final String path,byte[] bytes)throws IOException{
+    private void image(final String path,byte[] bytes)throws IOException,InterruptedException{
+        // Fetch the next JPEG while the UI scales/paints this one. Never
+        // decode a second pending bitmap, even during rapid scrolling.
+        synchronized(this){
+            while(painting && !cancelled)wait();
+            if(cancelled)return;
+        }
         final Bitmap image=Bitmap.createBitmapFromBytes(bytes,0,bytes.length,1);
         boolean face=Item.avatar(path);
         if(image==null)throw new IOException("thumbnail");
         if(path.endsWith(Photos.SIZE)){
             if(image.getWidth()>544 || image.getHeight()>344)throw new IOException("photo");
         }else if(image.getWidth()!=(face?40:page==null?288:128) || image.getHeight()!=(face?40:page==null?162:72))throw new IOException("thumbnail");
-        // Do not queue an unbounded number of decoded bitmaps on a busy UI.
-        app.invokeAndWait(new Runnable(){
-            public void run(){if(!cancelled)owner.cover(FeedTask.this,path,image);}
+        synchronized(this){painting=true;}
+        app.invokeLater(new Runnable(){
+            public void run(){
+                try{if(!cancelled)owner.cover(FeedTask.this,path,image);}
+                catch(OutOfMemoryError low){LogBook.note("COVER UI low memory");}
+                catch(RuntimeException bad){LogBook.failure("COVER UI",bad);}
+                finally{synchronized(FeedTask.this){painting=false;FeedTask.this.notifyAll();}}
+            }
         });
     }
     private void report(final String error){
@@ -57,6 +69,7 @@ final class FeedTask {
         long start=System.currentTimeMillis();
         String reason=null;
         int loaded=0,requested=0;
+        long first=-1;
         try{
             delay();
             if(cancelled)return;
@@ -81,6 +94,7 @@ final class FeedTask {
                     byte[] b=wire.cover(paths[i],page==null);
                     if(cancelled)return;
                     image(paths[i],b);loaded++;
+                    if(loaded==1)first=System.currentTimeMillis()-start;
                 }catch(IOException e){
                     reason=wire.reason(e);
                     if(reason.startsWith("CERT")||reason.equals("TIMEOUT")||reason.equals("dial busy"))break;
@@ -93,7 +107,7 @@ final class FeedTask {
             page.mode==Catalog.HOT?"HOT":page.mode==Catalog.SEARCH?"SEARCH":page.personal()?"ACCOUNT "+page.mode:
             page.mode>=Catalog.REGION?"DISCOVER "+page.mode:page.mode==Catalog.DANMAKU?"TIMELINE":page.mode==Catalog.RELATED?"RELATED":"COMMENTS";
         LogBook.note((speculative?"PREFETCH ":"")+name+(page==null?" detail":" p"+page.page)+" / "+(System.currentTimeMillis()-start)+"ms / "+
-            (reason!=null?reason:paths==null?page.count+" items":"done"));
+            (reason!=null?reason:paths==null?page.count+" items":"done")+(first<0?"":" / first "+first+"ms"));
         report(reason);
     }
 }

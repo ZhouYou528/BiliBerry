@@ -114,8 +114,8 @@ final class PlayerBar extends BerryField {
         notifyUser(loaded.limited?"字幕过长，仅加载前段":captionOverlay?"字幕已开启":"字幕已在底栏开启");
     }
     boolean layers(int rows){
-        captionOverlay=subtitles!=null && view.setOverlay(view.pictureHeight());
-        return captionOverlay || view.setOverlay(rows);
+        captionOverlay=subtitles!=null && view.setOverlay(view.pictureHeight(),rows>0);
+        return captionOverlay || view.setOverlay(rows,rows>0);
     }
     private void captions(long ms){
         captionClock=ms;
@@ -148,12 +148,14 @@ final class PlayerBar extends BerryField {
         text.paint(g);
         if(!captionOverlay || cue.length()==0)return;
         int w=view.pictureWidth(),bottom=view.pictureHeight()-10;
+        // The shared canvas can span the side bars. Keep subtitles on the video.
+        int left=(view.overlayWidth()-w)/2;
         int h=lastLine.length()>0?60:33;
         int alpha=g.getGlobalAlpha();
-        try{g.setGlobalAlpha(164);rect(g,0,bottom-h,w,h,0x101018);}
+        try{g.setGlobalAlpha(164);rect(g,left,bottom-h,w,h,0x101018);}
         finally{g.setGlobalAlpha(alpha);}
-        center(g,firstLine,12,bottom-h+3,w-24,sub,INK);
-        if(h>33)center(g,lastLine,12,bottom-30,w-24,sub,INK);
+        center(g,firstLine,left+12,bottom-h+3,w-24,sub,INK);
+        if(h>33)center(g,lastLine,left+12,bottom-30,w-24,sub,INK);
     }
     void notifyUser(String value){note=value;until=System.currentTimeMillis()+2600L;refresh();}
     void close(){

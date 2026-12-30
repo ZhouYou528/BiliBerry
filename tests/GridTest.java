@@ -145,7 +145,9 @@ final class GridTest {
         BiliBerry app=new BiliBerry();Home h=app.home;h.start();
         int size=FeedLayout.size(style);
         app.job.complete(rows(10));
-        ok(!app.job.speculative && active(h,"warm")==null);
+        FeedTask early=active(h,"warm");
+        ok(!app.job.speculative && app.job==active(h,"job"));
+        ok(size*2>10 ? early!=null && early.speculative && early.paths==null : early==null);
         pictures(app.job);
         for(int p=0;p<50;p++){
             if(p>0)press(h," ");
@@ -218,7 +220,31 @@ final class GridTest {
         ok(app.covers.count()==27);
         System.out.println("PASS / 24 MiB heap with 32-bit mock pixels, low memory trimmed 27 to 9, recovered to 27");
     }
+    private static void concurrentCovers()throws Exception{
+        ok(new FeedLayout().select(2));
+        for(int which=0;which<3;which++){
+            BiliBerry app=new BiliBerry();Home h=app.home;h.start();
+            app.job.complete(rows(10));
+            FeedTask visible=active(h,"job"),meta=active(h,"warm");
+            ok(visible.paths!=null && meta.paths==null && meta.page.page==2);
+            if(which==2){
+                press(h," ");ok(visible.cancelled && !meta.cancelled && active(h,"job")==meta);
+                pictures(visible);meta.complete(rows(10,10));
+                ok(value(h,"pageStart")==6 && h.catalog().count==20);continue;
+            }
+            if(which==1)visible.owner.finish(visible,visible.page,true,"TIMEOUT");
+            meta.complete(rows(10,10));
+            if(which==0){
+                ok(active(h,"job")==visible && active(h,"warm")==null);
+                pictures(visible);
+            }
+            ok(h.catalog().count==20 && active(h,"warm").paths!=null);
+            h.onObscured();
+        }
+        System.out.println("PASS / concurrent list + visible covers, slow/failing images and early promotion");
+    }
     private static void interruptions()throws Exception{
+        concurrentCovers();
         ok(new FeedLayout().select(2));
         BiliBerry app=new BiliBerry();Home h=app.home;h.start();
         app.job.complete(rows(10));pictures(app.job);
@@ -250,7 +276,8 @@ final class GridTest {
         meta=active(h,"warm");
         press(h,"r");meta.complete(rows(10,10));
         ok(meta.cancelled && h.catalog().count==10 && app.job.page.page==1);
-        app.job.complete(rows(10).replace("false","true"));pictures(app.job);settle(h);
+        app.job.complete(rows(10).replace("false","true"));
+        ok(active(h,"job")==null && active(h,"warm").paths!=null);settle(h);
         ok(app.covers.count()==10);press(h," ");
         ok(value(h,"top")==4 && active(h,"job")==null && active(h,"warm")==null);
     }

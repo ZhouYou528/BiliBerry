@@ -203,11 +203,13 @@ public final class KeyboardTest {
         feed.cover(app.job,app.job.paths[0],new net.rim.device.api.system.Bitmap(40,40));
         ok(app.covers.get(app.job.paths[0])!=null && app.avatar==null);
         feed.paint(new net.rim.device.api.ui.Graphics());
-        press(list,"j\r");ok(app.opened.equals(Catalog.UPLOADS+"/11"));
+        press(list,"j\r");ok(app.opened.equals(Catalog.CARD+"/11"));
+        app.opened="";ok(feed.navigationClick(0,0) && app.opened.equals(Catalog.CARD+"/11"));
+        app.opened="";press(list,"u");ok(app.opened.equals(Catalog.CARD+"/11"));
         press(list,"   ");ok(app.job.page.page==2);
         app.job.complete("{\"total\":11,\"list\":["+AccountTest.person+"]}");
         ok(list.catalog().count==11 && !list.catalog().more);
-        press(list,"j\r");ok(app.opened.equals(Catalog.UPLOADS+"/42"));
+        press(list,"j\r");ok(app.opened.equals(Catalog.CARD+"/42"));
         Home post=new Home(app,Catalog.POSTS,"");post.start();
         app.job.complete("{\"items\":["+AccountTest.spaceText+","+AccountTest.spaceVideo+"],\"has_more\":true,\"offset\":\"56\"}");
         ok(app.job.page.query.equals("56"));

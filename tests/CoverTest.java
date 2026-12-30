@@ -95,6 +95,8 @@ public final class CoverTest implements FeedTarget {
             }
             wait.get(3,TimeUnit.SECONDS);
             ok(primary.timeout && ApiTLS.IMAGE_ALT.equals(w.host()) && Connector.opens==2);
+            FeedWire next=new FeedWire(true);
+            try{next.start();ok(ApiTLS.IMAGE_ALT.equals(next.host()));}finally{next.cancel();}
             // A second task cannot create another stuck native open on i1.
             FeedSocket blocked=new FeedSocket(ApiTLS.IMAGES,true);
             try{new CoverDial(blocked).connect();throw new AssertionError();}

@@ -259,14 +259,17 @@ final class Catalog {
             if(mode==FOLDERS && k.equals("fav_state") && "1".equals(v))current.owner="已收藏";
             if(mode==FOLDERS && k.equals("media_count"))current.stat=number(v)+" 个内容";
             if(k.equals("aid") && AuthData.id(v))current.aid=v;
-            if(k.equals("cover"))current.picture=Item.picture(v);
+            // Search may return an empty cover after pic. Keep a valid pic in either field order.
+            if(k.equals("pic") || (k.equals("cover") && current.picture.length()==0)){
+                String picture=Item.picture(v);
+                if(picture.length()>0)current.picture=picture;
+            }
             if(k.equals("duration_text"))current.time=Item.time(v);
             if((k.equals("bvid")||k.equals("bv_id")) && v.equals(VideoInfo.normalize(v)))current.bv=v;
             if(k.equals("title"))current.title=Item.title(v);
             if(k.equals("author"))current.owner=Item.plain(v);
             if(k.equals("duration"))current.time=Item.time(v);
             if(uploads(mode) && k.equals("length"))current.time=Item.time(v);
-            if(k.equals("pic"))current.picture=Item.picture(v);
             if(k.equals("play"))current.stat=views(v);
             if(k.equals("like"))current.stat=number(v)+" 赞";
             if(k.equals("rcount") && number(v)>0)current.time=v+" 回复";

@@ -49,6 +49,25 @@ public final class CatalogTest {
         try{new Reply(new ByteArrayInputStream("HTTP/1.1 200 OK\r\nContent-Length: 32769\r\n\r\n".getBytes("UTF-8")),32768).body();throw new AssertionError();}
         catch(IOException e){ok(e.getMessage().equals("HTTP size limit"));}
     }
+    static void searchCovers()throws Exception{
+        String pic="\"pic\":\"//i0.hdslb.com/bfs/archive/video.jpg\"";
+        String cover="\"cover\":\"https://i2.hdslb.com/bfs/archive/fallback.jpg\"";
+        String empty="\"cover\":\"\"";
+        String bad="\"pic\":\"//bad.example/bfs/archive/bad.jpg\"";
+        String video="/bfs/archive/video.jpg@128w_72h_1c.jpg";
+        String fallback="/bfs/archive/fallback.jpg@128w_72h_1c.jpg";
+        String[][] cases={
+            {pic+","+empty,video},{empty+","+pic,video},
+            {pic+","+cover,video},{cover+","+pic,video},
+            {cover+","+bad,fallback},{bad+","+cover,fallback},
+            {cover,fallback},{pic+",\"cover\":null",video},{bad+","+empty,""}
+        };
+        for(String[] pair:cases){
+            String row="{\"bvid\":\""+VideoInfo.ID+"\",\"title\":\"黑莓\","+pair[0]+"}";
+            Catalog c=parse(Catalog.SEARCH,"{\"result\":["+row+"]}");
+            ok(c.count==1 && pair[1].equals(c.items[0].picture));
+        }
+    }
     static void searches()throws Exception{
         String[] hints=new String[10];
         SearchBook.clear();
@@ -91,7 +110,7 @@ public final class CatalogTest {
         ok(CloudHistory.resume("99",4,v)==0 && CloudHistory.resume("99",95,v)==0);
     }
     public static void main(String[] args)throws Exception{
-        lists();searches();history();
+        lists();searchCovers();searches();history();
         byte[] pin=Files.readAllBytes(Paths.get(args[0],"cover-checked.der"));
         ok(ApiTLS.trusted(ApiTLS.IMAGES,pin) && !ApiTLS.trusted(ApiTLS.HOST,pin));
         ok(ApiTLS.trusted(ApiTLS.IMAGE_ALT,pin) && !ApiTLS.trusted("i3.hdslb.com",pin));

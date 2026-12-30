@@ -25,19 +25,22 @@ public final class LiveCatalogTest {
             return c;
         }finally{w.cancel();}
     }
+    static void covers(Catalog page,int limit)throws Exception{
+        FeedWire w=new FeedWire(true);w.start();
+        try{
+            int images=0;
+            for(int i=0;i<page.count && images<limit;i++)if(page.items[i].picture.length()>0){
+                byte[] data=w.cover(page.items[i].picture);
+                ok(FeedWire.thumbnail(data));images++;
+            }
+            ok(images>0);System.out.println("Catalog "+page.mode+" pinned JPEG previews "+images);
+        }finally{w.cancel();}
+    }
     public static void main(String[] args)throws Exception{
         Catalog hot=load(0,"",1),second=load(0,"",2);
         ok(hot.count==10 && second.count>0);cross(hot,second);
         ok(!hot.items[0].bv.equals(second.items[0].bv));
-        FeedWire w=new FeedWire(true);w.start();
-        try{
-            int images=0;
-            for(int i=0;i<hot.count && images<3;i++)if(hot.items[i].picture.length()>0){
-                byte[] data=w.cover(hot.items[i].picture);
-                ok(FeedWire.thumbnail(data));images++;
-            }
-            ok(images>0);System.out.println("Pinned JPEG previews "+images);
-        }finally{w.cancel();}
+        covers(hot,3);
         VideoInfo video;
         try(Socket s=new Socket()){
             s.connect(new InetSocketAddress(ApiTLS.HOST,443),12000);s.setSoTimeout(15000);
@@ -51,6 +54,7 @@ public final class LiveCatalogTest {
         // Search can be refused independently of the catalog and cover CDN.
         Catalog zh=load(1,"黑莓",1);
         ok(zh.count>0 && zh.more);
+        covers(zh,1);
         Catalog next=load(1,"黑莓",2);
         ok(next.count>0 && !next.items[0].bv.equals(zh.items[0].bv));cross(zh,next);
         ok(load(1,"BlackBerry",1).count>0);

@@ -274,7 +274,7 @@ public final class PlaybackTest implements InvocationHandler {
             check(view.pictureWidth()==270 && view.pictureHeight()==480);
             check(surface.children.size()==2 && surface.children.get(0)==videoField);
             Field layer=surface.children.get(1);
-            check(layer.left==185 && layer.top==0 && layer.getWidth()==270 && layer.getHeight()==120);
+            check(layer.left==0 && layer.top==0 && layer.getWidth()==640 && layer.getHeight()==120);
             if(i==0)check(view.onClose());
             else if(i==1)check(view.touchEvent(new TouchEvent(320,240)));
             else check(view.keyChar('f',0,0));
@@ -283,7 +283,7 @@ public final class PlaybackTest implements InvocationHandler {
             check(bar.getHeight()==120 && videoField.left==219 && videoField.top==0);
             check(surface.children.size()==2 && surface.children.get(0)==videoField);
             layer=surface.children.get(1);
-            check(layer.left==219 && layer.top==0 && layer.getWidth()==202 && layer.getHeight()==90);
+            check(layer.left==0 && layer.top==0 && layer.getWidth()==640 && layer.getHeight()==90);
         }
         check(bar.key('P') && bar.key('D'));
         closeOnline(view);
@@ -292,7 +292,7 @@ public final class PlaybackTest implements InvocationHandler {
         expect("removePlayerListener");expect("close");playbackThread.join(3000);
         check(!playbackThread.isAlive() && !view.naturalEnd());
         RecordStore.playerData=null;FeedTask.last=null;
-        System.out.println("PASS / vertical video, centered native field, aligned comments, repeated F, tap and Back");
+        System.out.println("PASS / vertical video, centered native field, full-width comments, repeated F, tap and Back");
     }
     private static void clockSteps(){
         RollingClock c=new RollingClock();
@@ -345,6 +345,45 @@ public final class PlaybackTest implements InvocationHandler {
         FeedTask.last=null;
         System.out.println("PASS / preview before any spare bytes, partial refill, no duplicate and no wrong segment");
     }
+    private static void portraitText(CaptionTrack track)throws Exception{
+        RecordStore.playerData=null;FeedTask.last=null;
+        BiliBerry app=new BiliBerry();
+        VideoInfo v=new VideoInfo();v.seconds="60";v.cid="99";
+        Playback view=new Playback(app,2,false,v);
+        PlayerBar bar=new PlayerBar(app,view,v);
+        Field nativeField=new Field();
+        VideoSurface surface=new VideoSurface(nativeField,bar);
+        VideoControl control=(VideoControl)Proxy.newProxyInstance(PlaybackTest.class.getClassLoader(),
+            new Class[]{VideoControl.class},(obj,method,args)->null);
+        surface.fit(control,640,360,360,640);
+        java.lang.reflect.Field f=Playback.class.getDeclaredField("surface");
+        f.setAccessible(true);f.set(view,surface);
+        f=Playback.class.getDeclaredField("textBudget");f.setAccessible(true);f.setInt(view,MediaBuffer.START);
+        f=PlayerBar.class.getDeclaredField("subtitles");f.setAccessible(true);f.set(bar,track);
+        bar.apply();bar.tick(1100,500,true);
+        check(view.overlayWidth()==202 && surface.children.get(1).left==219);
+        check(bar.key('D') && bar.key('P'));
+        check(surface.children.size()==2 && view.overlayWidth()==640 && nativeField.left==219);
+        FeedTask one=FeedTask.last;one.finish("弹幕",1);
+        f=PlayerBar.class.getDeclaredField("text");f.setAccessible(true);
+        Object text=f.get(bar);
+        f=LiveText.class.getDeclaredField("previewUntil");f.setAccessible(true);f.setLong(text,0);
+        Graphics g=new Graphics();
+        bar.tick(1500,500,true);bar.overlay(g);
+        check(g.x>421 && g.x<640 && g.labels.contains("第一句"));
+        check(g.rectX==219 && g.rectWidth==202 && g.labelX==290);
+        bar.tick(9500,500,true);bar.overlay(g);check(g.x>=0 && g.x<219);
+        one.page.items[0].dmMode=5;
+        bar.tick(1700,500,true);bar.overlay(g);check(g.x==300);
+        // Subtitle height stays constant when switching between picture and footer.
+        check(bar.key('P') && view.overlayWidth()==202 && surface.children.get(1).left==219);
+        bar.overlay(g);check(g.rectX==0 && g.rectWidth==202 && g.labelX==71);
+        bar.toggleSubtitles();check(surface.children.size()==1);
+        surface.fit(control,640,360,480,360);
+        check(bar.key('P') && view.overlayWidth()==480 && surface.children.get(1).left==80);
+        bar.close();RecordStore.playerData=null;FeedTask.last=null;
+        System.out.println("PASS / comments cross both portrait side bars, centered fixed text and captions, 4:3 unchanged");
+    }
     private static void captionPaint()throws Exception{
         String data="{\"body\":[{\"from\":1,\"to\":2,\"content\":\"第一句\"},"+
             "{\"from\":3,\"to\":4,\"content\":\"第二句\"}]}";
@@ -373,6 +412,7 @@ public final class PlaybackTest implements InvocationHandler {
             bar.toggleSubtitles();check(!bar.moving() && surface.children.size()==1);
             bar.close();
         }
+        portraitText(track);
         System.out.println("PASS / timed subtitle overlay and footer fallback, gaps, forward and backward seeks, release");
     }
     private static void hotComments()throws Exception{

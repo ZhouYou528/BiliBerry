@@ -82,7 +82,8 @@ final class Downloads implements Runnable {
     volatile long free=-1,total=-1;
     volatile boolean ready;
     private volatile boolean priority;
-    private boolean loaded,running,scan,redraw;
+    private boolean loaded,scan,redraw;
+    private volatile boolean running;
     private Download remove;
     volatile Download current;
     private volatile MediaConnection pipe;
@@ -140,6 +141,7 @@ final class Downloads implements Runnable {
         if(current==null && remove==null){scan=true;ready=false;}
         start();
     }
+    boolean busy(){return running || priority;}
     synchronized void priority(boolean value){
         priority=value;
         if(value){if(pipe!=null)pipe.cancel();}

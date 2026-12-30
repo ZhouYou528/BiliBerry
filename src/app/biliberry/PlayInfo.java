@@ -155,6 +155,11 @@ final class MediaReply extends InputStream {
         if(previous!=null && !previous.equals(tag))throw new IOException("MP4 CHANGED");
     }
     boolean ranges(){return ranged;}
+    // A valid 206 can arrive long before the first payload byte. Keep it
+    // in the existing header block so the producer still sees byte zero.
+    void awaitBody()throws IOException{
+        if(pos==limit){next();pos--;}
+    }
     String etag(){return tag;}
     public int read()throws IOException{
         if(remaining==0)return -1;

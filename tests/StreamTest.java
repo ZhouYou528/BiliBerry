@@ -223,6 +223,27 @@ public final class StreamTest {
             ok(p.opens==1);
         }finally{allow.countDown();b.shutdown();exec.shutdownNow();}
     }
+    static void prefixLimits()throws Exception{
+        for(int length:new int[]{-1,50000,900000,Integer.MAX_VALUE}){
+            byte[] bytes=new byte[1000000];
+            java.nio.ByteBuffer boxes=java.nio.ByteBuffer.wrap(bytes);
+            boxes.putInt(32).putInt(0x66747970).position(32);
+            boxes.putInt(length).putInt(length<0?0x6d646174:0x6d6f6f76);
+            Memory pipe=new Memory(bytes);
+            MediaBuffer buffer=MediaBuffer.online(pipe,bytes.length);
+            int expected=length<0?32768:length==50000?32+length+8192:320*1024;
+            try{
+                buffer.preload();
+                long limit=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
+                while(buffer.downloaded()<expected && System.nanoTime()<limit)Thread.sleep(5);
+                Thread.sleep(20);
+                ok(buffer.downloaded()==expected && pipe.opens==1);
+                buffer.prime();buffer.seek(expected+1);
+                ok(buffer.read(new byte[1],0,1)==1 && pipe.opens==1);
+            }finally{buffer.shutdown();}
+        }
+        System.out.println("PASS / 32 KiB fallback, small, oversized and overflowing moov, 320 KiB ceiling, single GET");
+    }
     static void warmLink()throws Exception{
         VideoInfo v=new VideoInfo();
         PlayInfo link=PlayInfo.parse(data);
@@ -232,6 +253,15 @@ public final class StreamTest {
         v.preparing();v.complete(null);ok(v.take()==null);
         ExecutorService exec=Executors.newSingleThreadExecutor();
         try{
+            v.preparing();
+            Future<PlayInfo> late=exec.submit(()->v.take());
+            Thread.sleep(3650);
+            v.complete(link);ok(late.get(1,TimeUnit.SECONDS)==link && v.take()==null);
+            java.lang.reflect.Field deadline=VideoInfo.class.getDeclaredField("pendingUntil");
+            deadline.setAccessible(true);
+            v.preparing();deadline.setLong(v,1);v.complete(link);ok(v.take()==null);
+            v.preparing();v.complete(link);
+            ok(v.peek()==link && !v.claim(new PlayInfo()) && v.claim(link) && v.take()==null);
             v.preparing();
             Future<PlayInfo> wait=exec.submit(()->v.take());
             v.complete(link);ok(wait.get(1,TimeUnit.SECONDS)==link);
@@ -321,6 +351,7 @@ public final class StreamTest {
     }
     public static void main(String[] args)throws Exception{
         sampleBytes(Paths.get(args[0]));
+        prefixLimits();
         metadata(Paths.get(args[0]));framing();textPace();exercise();indexProbe();warmLink();rewindDuringRead();cancellation();lifetimes();
         System.out.println("PASS / "+count+" media checks, 400 seeks, bounded prefetch, restart, abort and origin policy");
     }

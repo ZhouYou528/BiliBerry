@@ -102,6 +102,7 @@ public final class AccountFlowTest {
     }
 }
 final class BiliBerry {
+    final Downloads files=new Downloads(this);
     static final String VERSION="0.9.9";
     Account account;
     net.rim.device.api.system.Bitmap avatar;
@@ -185,11 +186,12 @@ final class BiliBerry {
 }
 final class FeedTask {
     final FeedTarget owner;final Catalog page;final String[] paths;
-    FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;this.paths=paths;app.job=this;}
+    final BiliBerry app;
+    FeedTask(BiliBerry app,FeedTarget owner,Catalog page,String[] paths){this.owner=owner;this.page=page;this.paths=paths;this.app=app;}
     boolean cancelled,speculative;
-    void start(){}void cancel(){cancelled=true;}
+    void start(){if(!speculative)app.job=this;}void cancel(){cancelled=true;}
     void prefetch(){speculative=true;start();}
-    void promote(){speculative=false;}
+    void promote(){speculative=false;app.job=this;}
     void complete(String data)throws Exception{page.parse("{\"code\":0,\"data\":"+data+"}");owner.finish(this,page,false,null);}
 }
 final class LoginCode {

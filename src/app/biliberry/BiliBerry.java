@@ -12,7 +12,7 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
-    static final String VERSION = "1.7.6";
+    static final String VERSION = "1.8.3";
     final WatchSync watch=new WatchSync(this);
     Account account;
     private RestoreLogin restore;
@@ -270,15 +270,16 @@ public final class BiliBerry extends UiApplication {
         files.priority(true);
         try{
             // Stop competing browser work before allocating or opening the media stream.
-            home.pauseFeed();from.pauseCover();stopUpdate();
+            home.pauseFeed();stopUpdate();
             covers.keep(video.picture);
             active=new Playback(this,2,false,video,resume);
+            from.transfer(active,video);from.pauseCover();
             origin=from;
             pushScreen(active);
             active.begin();
         }catch(Throwable e){
             LogBook.failure("MEDIA UI",e);
-            if(active!=null)dismiss(active);
+            if(active!=null){active.cancel();dismiss(active);}
             active=null;origin=null;files.priority(false);from.resumeCover();from.played("播放器启动失败，请重试");
         }
     }

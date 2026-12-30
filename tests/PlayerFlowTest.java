@@ -67,6 +67,7 @@ final class PlayerFlowTest {
     }
 }
 final class Playback extends MainScreen {
+    void adopt(MediaConnection c,RemoteSource s){throw new AssertionError("unexpected warm stream");}
     int volumeKeys;
     boolean volumeKey(int code){if(code!=4096 && code!=4097)return false;volumeKeys++;return true;}
     int requestedPart=-1,openPage=1;

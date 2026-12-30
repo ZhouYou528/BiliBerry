@@ -15,7 +15,8 @@ final class VideoSurface extends AbsoluteFieldManager {
     private Manager layer;
     private VideoInk ink;
     private int height;
-    private int x,y,areaWidth=640,areaHeight=360;
+    private int y,areaWidth=640,areaHeight=360;
+    private boolean portrait;
     private int pictureWidth=640,pictureHeight=360;
     VideoSurface(Field video,PlayerBar controls){
         this.video=video;this.controls=controls;
@@ -28,7 +29,8 @@ final class VideoSurface extends AbsoluteFieldManager {
     }
     int pictureWidth(){return pictureWidth;}
     int pictureHeight(){return pictureHeight;}
-    // Center the native field and attach the overlay to its visible rectangle.
+    int overlayWidth(){return ink==null?pictureWidth:ink.getPreferredWidth();}
+    // The native picture stays centered even when comments use the side bars.
     void fit(VideoControl vc,int width,int room,int sw,int sh) throws Exception{
         int w=width,h=room;
         if(sw>0 && sh>0){
@@ -41,21 +43,22 @@ final class VideoSurface extends AbsoluteFieldManager {
         setPosChild(video,left,top);
         areaWidth=width;areaHeight=room;
         pictureWidth=w;pictureHeight=h;
-        x=left;y=top;
+        portrait=sw>0 && sw<sh;y=top;
         updateLayout();
     }
-    boolean overlay(int pixels){
-        if(height==pixels)return true;
+    boolean overlay(int pixels,boolean comments){
+        int width=portrait && comments?areaWidth:pictureWidth;
+        if(height==pixels && (pixels==0 || overlayWidth()==width))return true;
         try{
             if(layer!=null){
                 delete(layer);layer=null;ink=null;height=0;
             }
             if(pixels>0){
-                VideoInk field=new VideoInk(controls,pictureWidth,pixels);
+                VideoInk field=new VideoInk(controls,width,pixels);
                 Manager next=field.canvas();
-                add(next,x,y);
+                add(next,(areaWidth-width)/2,y);
                 layer=next;ink=field;height=pixels;
-                LogBook.note("DANMAKU canvas "+pictureWidth+"x"+height);
+                LogBook.note("DANMAKU canvas "+width+"x"+height);
             }
             return true;
         }catch(Throwable error){

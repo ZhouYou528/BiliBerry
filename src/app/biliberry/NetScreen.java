@@ -94,6 +94,17 @@ final class NetScreen extends MainScreen implements FeedTarget {
         }
     }
     private boolean hidden;
+    private MediaConnection warmMedia;
+    private void stopMedia(){
+        if(warmMedia!=null){warmMedia.cancel();warmMedia=null;}
+    }
+    void transfer(Playback player,VideoInfo video){
+        if(warmMedia==null)return;
+        RemoteSource source=warmMedia.adopt(video,player);
+        if(source!=null){
+            player.adopt(warmMedia,source);warmMedia=null;
+        }else stopMedia();
+    }
     private String preferred,cloudId="",cloudCid="";
     private int position;
     void cloudProgress(String id,String cid,int seconds){cloudId=id;cloudCid=cid;position=seconds;}
@@ -104,10 +115,13 @@ final class NetScreen extends MainScreen implements FeedTarget {
         panel=new ProgressPanel();panel.id=id;panel.screen=this;add(panel);
     }
     void pauseCover(){
+        stopMedia();
         hidden=true;detailImage=null;playWhenReady="";
         stopRelation();
         if(active!=null)active.stopText();
-        if(detailRequest!=null)detailRequest.stopText();
+        if(detailRequest!=null){
+            if(app.background)detailRequest.cancel();else detailRequest.stopText();
+        }
         if(preview!=null){preview.cancel();preview=null;}
     }
     void resumeCover(){
@@ -194,6 +208,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
         VideoInfo old=panel.info;
         panel.picking=false;
         if(old!=null && old.index!=index){
+            stopMedia();
             if(detailRequest!=null){detailRequest.cancel();detailRequest=null;}
             old.forget();
             panel.info=old.select(index);preferred=panel.info.cid;
@@ -212,6 +227,7 @@ final class NetScreen extends MainScreen implements FeedTarget {
         else panel.result("此视频暂时无法查看评论");
     }
     private void clearDetail(){
+        stopMedia();
         detailImage=null;
         stopRelation();viewer=null;relation=null;unavailable=false;
         if(preview!=null){preview.cancel();preview=null;}
@@ -288,6 +304,13 @@ final class NetScreen extends MainScreen implements FeedTarget {
                         if(!hidden && !app.background && app.getActiveScreen()==NetScreen.this){play(true);return;}
                     }
                     if(!hidden)resumeCover();
+                    if(data.reusable && !hidden && !app.background && app.getActiveScreen()==NetScreen.this &&
+                       !app.files.busy() && CoverCache.room()){
+                        try{
+                            warmMedia=new MediaConnection(data,null);
+                            warmMedia.prefetch();
+                        }catch(Throwable low){stopMedia();}
+                    }
                 }
                 if(data!=null || error!=null || step==Inquiry.LOCAL_PASS){active=null;playWhenReady="";}
             }

@@ -46,12 +46,11 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(k=='t' && (mode()==Catalog.SEARCH || Catalog.uploads(scope))){sort();return true;}
         if(people){
             if(k!='u')return false;
-        }else if(k!='a' || mode()!=Catalog.SEARCH)return false;
-        if(current!=null && failed==null && pending==null){
-            if(people){
-                if(current.count>0)app.browse(Catalog.CARD,current.items[selected].entryId);
-            }else app.browse(Catalog.USERS,current.query);
+            if(failed==null)choose();
+            return true;
         }
+        if(k!='a' || mode()!=Catalog.SEARCH)return false;
+        if(current!=null && failed==null && pending==null)app.browse(Catalog.USERS,current.query);
         return true;
     }
     final FeedLayout layout;
@@ -274,8 +273,8 @@ final class FeedPanel extends BerryField implements FeedTarget {
             return;
         }
         if(cover){
-            if(error==null)preload(0);
-            else if(!CoverCache.room() || "OutOfMemoryError".equals(error))app.covers.around(current,top,visible(),false);
+            if(!CoverCache.room() || "OutOfMemoryError".equals(error))app.covers.around(current,top,visible(),false);
+            else preload(1);
             return;
         }
         pending=null;
@@ -370,10 +369,6 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(grid!=null)grid.clear();
         if(style!=0 && grid==null)grid=new GridView(this);
         String[] paths=new String[size+1];int count=0;
-        if(reuse==null && !child && app.account!=null && app.avatar==null && app.account.face.length()>0 &&
-            System.currentTimeMillis()>=app.avatarRetry){
-            paths[count++]=app.account.face;app.avatarRetry=System.currentTimeMillis()+30000L;
-        }
         for(int i=top;i<Math.min(top+size,current.count);i++){
             String path=current.items[i].picture;
             if(path.length()==0)continue;
@@ -386,17 +381,22 @@ final class FeedPanel extends BerryField implements FeedTarget {
         }
         if(reuse!=null){
             // The already running image job now paints the newly visible screen.
-            job=reuse;return;
+            job=reuse;preload(0);return;
+        }
+        if(!child && app.account!=null && app.avatar==null && app.account.face.length()>0 &&
+            System.currentTimeMillis()>=app.avatarRetry){
+            paths[count++]=app.account.face;app.avatarRetry=System.currentTimeMillis()+30000L;
         }
         if(count>0){
             job=new FeedTask(app,this,current,paths);
             try{job.start();}catch(Throwable e){job=null;}
-        }else preload(0);
+        }
+        preload(0);
     }
-    // Only start after visible images. Step 0 may cross one API boundary,
-    // then step 1 fills the next screen and step -1 fills holes behind us.
+    // The list lane may cross one API boundary while visible covers load.
+    // Adjacent images still wait for the visible screen on the image lane.
     private void preload(int step){
-        if(!shown || menuOpen || pending!=null || failed!=null || job!=null || warm!=null ||
+        if(!shown || menuOpen || pending!=null || failed!=null || warm!=null ||
             (!windowed(current) && !related))return;
         int size=visible();
         if(!CoverCache.room()){
@@ -412,6 +412,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
                 warm=new FeedTask(app,this,warmBatch,null);
                 warm.prefetch();return;
             }
+            if(job!=null)return;
             for(int direction=step<0?-1:1;direction>=-1;direction-=2){
                 int offset=start+direction*size;
                 if(offset<0 || offset>=current.count)continue;
@@ -528,7 +529,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
         if(reading){back();return;}
         if(failed!=null){retry();return;}
         if(pending!=null || current==null || current.count==0)return;
-        if(people){app.browse(scope==Catalog.USERS?Catalog.CARD:Catalog.UPLOADS,current.items[selected].entryId);return;}
+        if(people){app.browse(Catalog.CARD,current.items[selected].entryId);return;}
         if(scope==Catalog.LIBRARY){
             String id=current.items[selected].entryId;
             app.browse(id.charAt(0)=='s'?Catalog.SEASON:Catalog.SERIES,aid+"/"+id.substring(1));return;
@@ -817,7 +818,7 @@ final class FeedPanel extends BerryField implements FeedTarget {
             text(g,"回车  视频详情",22,75,135,small,ROSE);
             text(g,"W  全文",176,75,125,small,MUTED);
         }else if(Catalog.uploads(scope))text(g,"T   排序  ·  "+Discovery.UPLOAD[order]+"  ›",22,75,288,small,ROSE);
-        else if(people)text(g,scope==Catalog.USERS?"回车  查看空间":"U  空间     回车  投稿",22,75,286,small,ROSE);
+        else if(people)text(g,"回车 / U  查看空间",22,75,286,small,ROSE);
         else if(posts)text(g,"回车  查看全文",22,75,272,small,MUTED);
         else if(publicList())text(g,scope==Catalog.LIBRARY?"回车  查看视频":"回车  视频详情",22,75,275,small,MUTED);
         else if(child)text(g,danmaku?"T  从选中时间播放":related?"回车打开视频":picker?"回车  收藏       X  移出":readOnly()?(scope==Catalog.THREAD?"回车  全文":"T  楼中楼     回车  全文"):scope==Catalog.THREAD?

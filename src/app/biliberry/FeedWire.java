@@ -9,10 +9,25 @@ import bbl21.me.security.SecureRandom;
 /** Each pinned host gets its own watchdog. User cancellation stops both attempts. */
 final class FeedWire {
     private final boolean image;
+    private boolean switched;
+    private static long slowMain,slowAlt;
+    // Only timeouts count. A missing image or certificate error is not a
+    // throughput measurement. Probe a timed-out mirror again after 30 s.
+    private static synchronized void stalled(String host,long now){
+        if(ApiTLS.IMAGES.equals(host))slowMain=now;else slowAlt=now;
+    }
+    private static synchronized boolean cooling(String host,long now){
+        long last=ApiTLS.IMAGES.equals(host)?slowMain:slowAlt;
+        return last!=0 && now>=last && now-last<30000L;
+    }
     private volatile boolean stopped;
     private volatile FeedSocket current;
     FeedWire(boolean image){this.image=image;}
-    void start(){use(image?ApiTLS.IMAGES:ApiTLS.HOST);}
+    void start(){
+        long now=System.currentTimeMillis();
+        use(!image?ApiTLS.HOST:cooling(ApiTLS.IMAGES,now) && !cooling(ApiTLS.IMAGE_ALT,now)?
+            ApiTLS.IMAGE_ALT:ApiTLS.IMAGES);
+    }
     private void use(String host){
         FeedSocket next=new FeedSocket(host,image);
         current=next;
@@ -73,10 +88,15 @@ final class FeedWire {
             }catch(IOException e){
                 String why=reason(e);
                 current.drop();
-                if(stopped || host().equals(ApiTLS.IMAGE_ALT) || why.startsWith("CERT"))throw e;
-                LogBook.note("COVER "+host()+" "+why+" > "+ApiTLS.IMAGE_ALT);
+                if(stopped || why.startsWith("CERT"))throw e;
+                long now=System.currentTimeMillis();
+                if(current.timeout)stalled(host(),now);
+                String next=ApiTLS.IMAGES.equals(host())?ApiTLS.IMAGE_ALT:ApiTLS.IMAGES;
+                if(switched || cooling(next,now))throw e;
+                switched=true;
+                LogBook.note("COVER "+host()+" "+why+" > "+next);
                 current.cancel();
-                use(ApiTLS.IMAGE_ALT);
+                use(next);
             }
         }
     }

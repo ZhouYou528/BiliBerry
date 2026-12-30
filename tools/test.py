@@ -65,6 +65,8 @@ with tempfile.TemporaryDirectory() as folder:
     run_flow(Path(folder),HOME,jar,ROOT,call)
 from desktop import log_test, startup_test
 with tempfile.TemporaryDirectory() as folder:
+    startup_test(Path(folder),HOME,jar,ROOT,call,'MediaStartTest')
+with tempfile.TemporaryDirectory() as folder:
     log_test(Path(folder),HOME,jar,ROOT,call)
 if '--ota' in sys.argv:
     with tempfile.TemporaryDirectory() as folder:

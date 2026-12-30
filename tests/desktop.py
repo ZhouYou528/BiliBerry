@@ -57,6 +57,7 @@ def compile_test(folder, javac, api, root, call):
         }''',
         'net.rim.device.api.ui.Graphics':'''public class Graphics {
             public int alpha=255,draws,x,y,opacity,color,shadow;
+            public int labelX,rectX,rectWidth;
             public final java.util.List<String> labels=new java.util.ArrayList<String>();
             public int getGlobalAlpha(){return alpha;} public void setGlobalAlpha(int v){alpha=v;}
             public void setColor(int c){shadow=color;color=c;} public void setFont(Font f){} public void fillRoundRect(int... p){} public void fillRect(int x,int y,int width,int height){}
@@ -68,7 +69,10 @@ def compile_test(folder, javac, api, root, call):
         class BerryField extends Field {
             Font key=Font.getDefault();
             void invalidate(){}
-            void rawText(Object... a){text(a);} void text(Object... a){((Graphics)a[0]).labels.add((String)a[1]);} void right(Object... a){} void rect(Object... a){}
+            void rawText(Object... a){text(a);}
+            void text(Object... a){Graphics g=(Graphics)a[0];g.labels.add((String)a[1]);g.labelX=(Integer)a[2];}
+            void right(Object... a){}
+            void rect(Object... a){Graphics g=(Graphics)a[0];g.rectX=(Integer)a[1];g.rectWidth=(Integer)a[3];}
             protected boolean touchEvent(TouchEvent e){return false;}
         }''',
         'app.biliberry.FeedTask':'''final class FeedTask {
@@ -376,6 +380,23 @@ def startup_test(folder, home, jar, root, call, name='LiveStartupTest'):
             }
         }'''
     }
+    if name=='MediaStartTest':
+        # Offline protocol fixture only. No external connections or real user data.
+        classes['javax.microedition.media.protocol.DataSource']='public abstract class DataSource { protected DataSource(String locator){} }'
+        classes['javax.microedition.media.protocol.SourceStream']='public interface SourceStream {}'
+        classes['javax.microedition.media.protocol.ContentDescriptor']='public class ContentDescriptor {public ContentDescriptor(String s){}}'
+        classes['javax.microedition.media.Control']='public interface Control {}'
+        classes['javax.microedition.io.Connector']='''public final class Connector {
+            public static Connection open(String name,int mode,boolean timeout)throws java.io.IOException{
+                return app.biliberry.MediaStartTest.dial(name);
+            }
+        }'''
+        classes['bbl21.bc.crypto.tls.BBClient']='''public class BBClient {
+            private final java.io.InputStream in; private final java.io.OutputStream out;
+            public BBClient(java.io.InputStream i,java.io.OutputStream o){in=i;out=o;}
+            public java.io.InputStream getInputStream(){return in;}
+            public java.io.OutputStream getOutputStream(){return out;}
+        }'''
     if name in ('CoverTest','LiveCoverTest'):
         classes['net.rim.device.api.system.Bitmap']='''public class Bitmap {
             public static Bitmap createBitmapFromBytes(byte[] b,int offset,int count,int scale){

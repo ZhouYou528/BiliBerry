@@ -162,6 +162,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             public void run(){if(!cancelled && !displaying)loadingPanel.buffering(filled,target);}
         });
     }
+    private long readWait(){return remote==null?0:remote.stream.waitMillis();}
+    void adopt(MediaConnection connection,RemoteSource source){
+        media=connection;remote=source;
+    }
     void begin() { new Thread(this).start(); }
     void cancel() {
         synchronized(gate) { cancelled=true; gate.notifyAll(); }
@@ -171,9 +175,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         if(connection!=null)connection.cancel();
         if(source!=null)source.disconnect();
     }
-    boolean setOverlay(int height){
-        return surface!=null && surface.overlay(height);
+    boolean setOverlay(int height,boolean comments){
+        return surface!=null && surface.overlay(height,comments);
     }
+    int overlayWidth(){return surface==null?640:surface.overlayWidth();}
     int pictureWidth(){return surface==null?640:surface.pictureWidth();}
     int pictureHeight(){return surface==null?360:surface.pictureHeight();}
     // Only resize the existing native video field. Playback and buffering continue.
@@ -185,7 +190,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     }
     void toggleFull(){
         if(!displaying || cancelled || menuOpen || bar==null || surface==null || videoControl==null)return;
-        setOverlay(0);
+        setOverlay(0,false);
         boolean next=!full;
         bar.setHidden(next);
         try{
@@ -213,7 +218,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     void menuVisible(boolean open){
         synchronized(gate){menuOpen=open;gate.notifyAll();}
         if(bar==null || cancelled || !displaying)return;
-        if(open){bar.cancelDrag();setOverlay(0);}
+        if(open){bar.cancelDrag();setOverlay(0,false);}
         else bar.apply();
     }
     public boolean onMenu(int instance){
@@ -509,6 +514,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         Player p=null;
         long start=System.currentTimeMillis();
         long url=start,buffered=start;
+        long warmed=-1;
         if(point!=null)app.watch.begin(point);
         try {
             if (cancelled) return;
@@ -517,14 +523,19 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 stage="SD";loading(3,"正在打开离线视频");
                 p=Manager.createPlayer(online.localPath);
             }else if(online!=null){
-                stage="PLAYURL";
-                media=new MediaConnection(online,this);
-                if(cancelled)return;
-                int size=media.resolve();
-                url=System.currentTimeMillis();
-                if(cancelled)return;
+                if(remote==null){
+                    stage="PLAYURL";
+                    media=new MediaConnection(online,this);
+                    if(cancelled)return;
+                    int size=media.resolve();
+                    url=System.currentTimeMillis();
+                    if(cancelled)return;
+                    remote=new RemoteSource(media,size);
+                }else{
+                    warmed=remote.stream.downloaded();
+                    loading(1,"正在接续视频缓冲");
+                }
                 stage="BUFFER";
-                remote=new RemoteSource(media,size);
                 if(cancelled)return;
                 remote.connect();
                 buffered=System.currentTimeMillis();
@@ -542,8 +553,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
             if (cancelled) return;
             p.addPlayerListener(this);
             long created=System.currentTimeMillis();
+            long createWait=readWait();
             stage="REALIZE";p.realize();
             long realized=System.currentTimeMillis();
+            long realizeWait=readWait();
             if (cancelled) return;
             stage="VIDEO";
             VideoControl vc=(VideoControl)p.getControl(nativeWindow
@@ -567,7 +580,9 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 prefetch=System.currentTimeMillis()-before;
                 if(cancelled)return;
             }
+            long beforeDisplay=System.currentTimeMillis(),beforeViewWait=readWait();
             stage="DISPLAY"; display(vc);
+            long displayTime=System.currentTimeMillis()-beforeDisplay,displayWait=readWait()-beforeViewWait;
             if (cancelled) return;
             if(!prefetched){
                 long before=System.currentTimeMillis();
@@ -575,9 +590,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 prefetch+=System.currentTimeMillis()-before;
             }
             if (cancelled) return;
+            long beforeSeek=System.currentTimeMillis(),beforeSeekWait=readWait();
             if(online!=null && resume>0)seek(p,resume);
             if(cancelled)return;
             long starting=System.currentTimeMillis();
+            long startWait=readWait();
             stage="START"; p.start();
             startedAt=System.currentTimeMillis();
             long startup=startedAt-start;
@@ -585,6 +602,10 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                 timings="detailTLS "+online.detailTLS+" / URL "+(url-start)+" / buffer "+(buffered-url)
                     +" (TLS "+media.firstTLS+") / create "+(created-buffered)+" / realize "+(realized-created)
                     +" / prefetch "+prefetch+" / start "+(startedAt-starting)+" / total "+startup;
+                LogBook.note("OPEN "+(warmed<0?"cold":"warm "+warmed+" B")+" display "+displayTime+
+                    " seek "+(starting-beforeSeek)+"ms wait create "+createWait+" realize "+(realizeWait-createWait)+
+                    " prefetch "+(beforeSeekWait-realizeWait-displayWait)+" display "+displayWait+
+                    " seek "+(startWait-beforeSeekWait)+" start "+(readWait()-startWait));
                 checkClock(p,startedAt);
                 update(p,startedAt,false,true);
                 LogBook.note("MEDIA START "+startup+"ms / "+remote.stream.summary());

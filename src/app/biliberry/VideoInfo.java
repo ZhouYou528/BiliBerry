@@ -100,7 +100,7 @@ final class VideoInfo {
     boolean reusable;
     bbl21.me.security.SecureRandom random;
     private boolean pending;
-    private long readyAt;
+    private long readyAt,pendingUntil;
     private PlayInfo prepared;
     private Catalog textPreview;
 
@@ -116,26 +116,40 @@ final class VideoInfo {
 
     // A single short-lived result belongs to this exact selection.
     // A user pressing play immediately can join the request instead of racing it.
-    synchronized void preparing(){pending=true;}
+    // Inquiry and the joining player must use the same absolute deadline.
+    synchronized long preparing(){
+        pending=true;prepared=null;
+        return pendingUntil=System.currentTimeMillis()+7000L;
+    }
+    synchronized boolean waiting(){
+        long left=pendingUntil-System.currentTimeMillis();
+        return pending && left>0 && left<=7000L;
+    }
     synchronized void complete(PlayInfo result){
         if(!pending)return;
-        prepared=result;readyAt=System.currentTimeMillis();
+        prepared=waiting()?result:null;readyAt=System.currentTimeMillis();
         pending=false;notifyAll();
     }
     synchronized void forget(){
         pending=false;prepared=null;textPreview=null;notifyAll();
     }
+    synchronized PlayInfo peek(){
+        long age=System.currentTimeMillis()-readyAt;
+        return age>=0 && age<90000L ? prepared:null;
+    }
+    synchronized boolean claim(PlayInfo link){
+        if(link==null || pending || peek()!=link)return false;
+        prepared=null;return true;
+    }
     synchronized PlayInfo take(){
-        long until=System.currentTimeMillis()+3500L;
         while(pending){
-            long left=until-System.currentTimeMillis();
-            if(left<=0 || left>3500L)break;
+            long left=pendingUntil-System.currentTimeMillis();
+            if(left<=0 || left>7000L)break;
             try{wait(left);}catch(InterruptedException e){break;}
         }
-        PlayInfo result=prepared;
-        long age=System.currentTimeMillis()-readyAt;
+        PlayInfo result=peek();
         pending=false;prepared=null;notifyAll();
-        return age>=0 && age<90000L ? result:null;
+        return result;
     }
     static String normalize(String input){
         String s=input.trim();

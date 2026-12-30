@@ -93,8 +93,7 @@ final class Inquiry implements Runnable {
         synchronized(this){
             if(finished)return;
             if(video.reusable){
-                warming=video;video.preparing();
-                deadline=System.currentTimeMillis()+7000L;
+                warming=video;deadline=video.preparing();
             }
             finish(video,null,null);
             if(warming==null)return;
@@ -164,7 +163,7 @@ final class Inquiry implements Runnable {
         }
         if(offline)LogBook.note("LOCAL REPORT "+BiliBerry.VERSION+" / C "+probes.substring(0,4)+
             " S "+probes.substring(4)+" / LINK "+links+" / "+probeFailure);
-        LogBook.save();
+        if(data==null)LogBook.save();
         view.update(this,stage,data,error,ms);
     }
     private void step(int n)throws IOException{
@@ -227,6 +226,10 @@ final class Inquiry implements Runnable {
             String why=e.getMessage();
             if(stage==3 && why!=null && (why.startsWith("HTTP ")||why.startsWith("API ")||why.startsWith("JSON "))) msg=why;
             finish(null,msg,e);
-        }finally{endWarm(null);release();tls=null;checks=null;finishedWorker();}
+        }finally{
+            endWarm(null);release();tls=null;checks=null;finishedWorker();
+            // Keep RMS writes out of the detail -> play URL critical path.
+            if(!offline)LogBook.save();
+        }
     }
 }

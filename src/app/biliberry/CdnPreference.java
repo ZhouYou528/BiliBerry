@@ -1,6 +1,6 @@
 package app.biliberry;
 
-/** Small in-session history of time to validated media response. No URLs or speculative connections. */
+/** In-session time to validated startup prefix. Keep hostnames only. */
 final class CdnPreference {
     private final String[] hosts=new String[6];
     private final long[] observed=new long[6];

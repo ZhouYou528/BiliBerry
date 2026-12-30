@@ -52,7 +52,7 @@ final class LiveText implements FeedTarget,Runnable {
         loggedDraw=false;
     }
     void close(){
-        cancel();moving=drawn=preview=false;mode=0;screen.setOverlay(0);
+        cancel();moving=drawn=preview=false;mode=0;screen.setOverlay(0,false);
         if(frames>0 && frameTimeTotal>0)
             LogBook.note("DANMAKU paint "+(frames*1000L/frameTimeTotal)+" fps / "+frames+" intervals / max gap "+maxGap+"ms");
     }
@@ -61,12 +61,12 @@ final class LiveText implements FeedTarget,Runnable {
     void configure(){
         configured=true;
         mode=video.localPath==null?prefs.mode():0;
-        canvasWidth=screen.pictureWidth();
         canvasHeight=Math.max(1,screen.pictureHeight()*prefs.height()/360);
         dirtyFrom=dirtyTo=0;
         if(!bar.layers(mode==1?canvasHeight:0) && mode==1){
             mode=2;prefs.change(1,1);bar.notifyUser("画面叠加不可用，已改用底栏");
         }
+        canvasWidth=screen.overlayWidth();
         if(mode==0)cancel();
         previewUntil=mode==1?System.currentTimeMillis()+800L:0;
         font=null;arrange();
