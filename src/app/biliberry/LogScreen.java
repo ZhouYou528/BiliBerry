@@ -153,11 +153,11 @@ final class LogPanel extends BerryField {
             int cursor=start;
             while(cursor<end){
                 String indent=cursor==start?"":"    ";
-                int available=w-55-small.getAdvance(indent);
+                int available=w-55-adv(small,indent);
                 int lo=cursor+1,hi=Math.min(end,cursor+100);
                 while(lo<hi){
                     int mid=(lo+hi+1)/2;
-                    if(small.getAdvance(log.substring(cursor,mid))<=available)lo=mid;
+                    if(small.getAdvance(log.substring(cursor,mid))<=Layout.sx(available))lo=mid;
                     else hi=mid-1;
                 }
                 if(lo<end){
@@ -173,13 +173,13 @@ final class LogPanel extends BerryField {
         if(lines.isEmpty())lines.addElement("暂无记录。可在高级选项中按 W 测试联网。");
     }
     protected void paint(Graphics g){
-        int w=getWidth();
-        rows=Math.max(1,(getHeight()-174)/25);
+        int w=Layout.W;
+        rows=Math.max(1,(Layout.dh()-174)/25);
         if(w!=width)wrap(w);
         page=Math.min(page,pages()-1);
         head(g,"运行日志   "+(page+1)+" / "+pages());
         text(g,message,22,81,w-40,small,Pink.WINE);
-        card(g,14,116,w-28,getHeight()-173,Pink.WHITE,Pink.LINE);
+        card(g,14,116,w-28,Layout.dh()-173,Pink.WHITE,Pink.LINE);
         for(int i=0;i<rows && i+page*rows<lines.size();i++){
             String line=(String)lines.elementAt(i+page*rows);
             text(g,line,26,124+25*i,w-51,small,line.indexOf("ERROR")>=0?Pink.WINE:Pink.INK);

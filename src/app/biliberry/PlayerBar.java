@@ -8,14 +8,12 @@ final class PlayerBar extends BerryField {
         ACCENT=0xFF84AC,TRACK=0x40404E,READY=0xB2B2C2;
     static final int LEFT=88,RIGHT=552;
     static final int NORMAL_HEIGHT=120;
-    private static final int FULL_LEFT=382,SEEK_LEFT=472;
+    private static final int FULL_LEFT=352,SEEK_LEFT=472;
     private boolean hidden;
     private int preview=-1;
     private long ignoreClickUntil;
     private final BiliBerry app;
-    private final Font regular=Font.getDefault().derive(Font.PLAIN,17);
-    private final Font bold=Font.getDefault().derive(Font.BOLD,18);
-    private final Font tiny=Font.getDefault().derive(Font.PLAIN,15);
+    private Font regular,bold,tiny;
     private final Playback view;
     private final int duration;
     private final String title,end;
@@ -29,7 +27,14 @@ final class PlayerBar extends BerryField {
     private String cue="",firstLine="",lastLine="";
     private int captionAttempts;
     private long captionClock;
-    private final Font sub=Font.getDefault().derive(Font.BOLD,21);
+    private Font sub;
+    protected void refreshFonts(){
+        super.refreshFonts();
+        regular=Layout.font(Font.PLAIN,17);
+        bold=Layout.font(Font.BOLD,18);
+        tiny=Layout.font(Font.PLAIN,15);
+        sub=Layout.font(Font.BOLD,21);
+    }
     private int second,loaded,played;
     private boolean paused,closed,waiting;
     private String note="";
@@ -42,8 +47,10 @@ final class PlayerBar extends BerryField {
         text=new LiveText(app,screen,video,this,prefs);
     }
     protected void layout(int width,int height){
-        setExtent(Math.min(640,width),hidden?0:Math.min(NORMAL_HEIGHT,height));
+        ensureFonts();
+        setExtent(Math.min(Layout.sx(640),width),hidden?0:Math.min(Layout.sy(NORMAL_HEIGHT),height));
     }
+    void relayout(){ensureFonts();updateLayout();invalidate();}
     void setHidden(boolean hide){
         if(hidden==hide)return;
         if(hide)cancelDrag();
@@ -99,7 +106,7 @@ final class PlayerBar extends BerryField {
         if(video.localPath!=null){notifyUser("离线播放不联网");return;}
         if(pending || task!=null || subtitles!=null){
             if(task!=null)task.stop();
-            if(captionOverlay)view.redrawOverlay(Math.max(0,view.pictureHeight()-78),78);
+            if(captionOverlay)view.redrawOverlay(Math.max(0,view.pictureHeight()-Layout.sy(78)),Layout.sy(78));
             task=null;pending=false;subtitles=null;cue=firstLine=lastLine="";
             apply();notifyUser("字幕已关闭");return;
         }
@@ -132,30 +139,34 @@ final class PlayerBar extends BerryField {
             catch(Throwable failed){task=null;notifyUser("字幕启动失败");}
         }
         if(subtitles==null)return;
+        ensureFonts();
         String next=subtitles.at(ms);
         if(cue.equals(next))return;
         cue=next;
-        int w=Math.max(16,view.pictureWidth()-36);
+        int w=Math.max(Layout.sx(16),view.pictureWidth()-Layout.sx(36));
         int n=0;
         while(n<cue.length() && sub.getAdvance(cue.substring(0,n+1))<=w)n++;
         if(n>0 && n<cue.length() && cue.charAt(n-1)>=0xd800 && cue.charAt(n-1)<=0xdbff)n--;
         firstLine=cue.substring(0,n);lastLine=cue.substring(n);
-        if(captionOverlay)view.redrawOverlay(Math.max(0,view.pictureHeight()-78),78);
+        if(captionOverlay)view.redrawOverlay(Math.max(0,view.pictureHeight()-Layout.sy(78)),Layout.sy(78));
         refresh();
     }
     void overlay(Graphics g){
         if(closed)return;
+        ensureFonts();
         text.paint(g);
         if(!captionOverlay || cue.length()==0)return;
-        int w=view.pictureWidth(),bottom=view.pictureHeight()-10;
+        // Drawing happens on the video canvas in real pixels, not design pixels.
+        int w=view.pictureWidth(),bottom=view.pictureHeight()-Layout.sy(10);
         // The shared canvas can span the side bars. Keep subtitles on the video.
         int left=(view.overlayWidth()-w)/2;
-        int h=lastLine.length()>0?60:33;
+        int tall=Layout.sy(60),shortH=Layout.sy(33);
+        int h=lastLine.length()>0?tall:shortH;
         int alpha=g.getGlobalAlpha();
-        try{g.setGlobalAlpha(164);rect(g,left,bottom-h,w,h,0x101018);}
+        try{g.setGlobalAlpha(164);rect(g,Layout.ux(left),Layout.uy(bottom-h),Layout.ux(w),Layout.uy(h),0x101018);}
         finally{g.setGlobalAlpha(alpha);}
-        center(g,firstLine,left+12,bottom-h+3,w-24,sub,INK);
-        if(h>33)center(g,lastLine,left+12,bottom-30,w-24,sub,INK);
+        pxCenter(g,firstLine,left+Layout.sx(12),bottom-h+Layout.sy(3),w-Layout.sx(24),sub,INK);
+        if(h>shortH)pxCenter(g,lastLine,left+Layout.sx(12),bottom-Layout.sy(30),w-Layout.sx(24),sub,INK);
     }
     void notifyUser(String value){note=value;until=System.currentTimeMillis()+2600L;refresh();}
     void close(){
@@ -209,7 +220,7 @@ final class PlayerBar extends BerryField {
         if(preview<0){
             if(type!=TouchEvent.DOWN && type!=TouchEvent.CLICK)return false;
             if(type==TouchEvent.CLICK && System.currentTimeMillis()<ignoreClickUntil)return true;
-            int x=e.getX(1),y=e.getY(1)-top;
+            int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1)-top);
             if(y<0 || y>=38 || x<LEFT-12 || x>RIGHT+12)return false;
             int target=Math.min(duration-1,at(x,duration));
             if(type==TouchEvent.CLICK)view.scrub(target);
@@ -218,7 +229,7 @@ final class PlayerBar extends BerryField {
         }
         // CLICK can arrive before UP on a SurePress screen. Only UP commits the drag.
         if(type==TouchEvent.MOVE || type==TouchEvent.UP){
-            int x=e.getX(1);
+            int x=Layout.ux(e.getX(1));
             int target=x==-1?preview:Math.min(duration-1,at(x,duration));
             if(type==TouchEvent.UP){
                 cancelDrag();
@@ -232,7 +243,7 @@ final class PlayerBar extends BerryField {
     protected boolean touchEvent(TouchEvent e){
         if(trackTouch(e,0))return true;
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-        int x=e.getX(1),y=e.getY(1);
+        int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
         if(hidden)return false;
         if(y<38)return true;
         if(y<63){
@@ -253,12 +264,17 @@ final class PlayerBar extends BerryField {
     private void pill(Graphics g,int x,int y,int w,int h,int color){
         if(w<1)return;
         int r=Math.min(w,Math.min(16,h));
-        g.setColor(color);g.fillRoundRect(x,y,w,h,r,r);
+        fillRoundRaw(g,x,y,w,h,r,color);
     }
     private void center(Graphics g,String label,int x,int y,int w,Font f,int color){
         label=UiText.t(label);
-        int start=Math.max(0,(w-f.getAdvance(label))/2);
+        int start=Math.max(0,(w-adv(f,label))/2);
         text(g,label,x+start,y,w-start,f,color);
+    }
+    private void pxCenter(Graphics g,String label,int x,int y,int w,Font f,int color){
+        label=UiText.t(label);
+        int start=Math.max(0,(w-f.getAdvance(label))/2);
+        pxText(g,label,x+start,y,w-start,f,color);
     }
     private void control(Graphics g,int slot,int x,int w){
         char action=Preferences.button(slot);
@@ -300,7 +316,7 @@ final class PlayerBar extends BerryField {
             center(g,Preferences.key('c')+" "+UiText.t("关闭"),550,37,85,regular,ACCENT);
         }else{
         rawText(g,info?(caption || !captionOverlay && cue.length()>0 && line.equals(cue)?line:UiText.t(line)):title,17,37,FULL_LEFT-24,regular,info?(caption?text.captionColor():ACCENT):INK);
-        center(g,Preferences.key('f')+" "+UiText.t("全屏"),FULL_LEFT,37,SEEK_LEFT-FULL_LEFT,regular,ACCENT);
+        center(g,Preferences.key('f')+"/"+UiText.t("拨号")+" "+UiText.t("全屏"),FULL_LEFT,37,SEEK_LEFT-FULL_LEFT,regular,ACCENT);
         center(g,Preferences.key('j')+" −10",SEEK_LEFT,37,82,regular,SOFT);
         center(g,Preferences.key('l')+" +10",554,37,82,regular,SOFT);
         }

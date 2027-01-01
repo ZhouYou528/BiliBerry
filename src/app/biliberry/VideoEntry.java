@@ -27,10 +27,10 @@ final class VideoEntry extends MainScreen {
             }
             protected boolean navigationClick(int status,int time){return confirm();}
         };
-        input.setFont(Font.getDefault().derive(Font.BOLD,search?22:30));
+        input.setFont(Layout.font(Font.BOLD,search?22:30));
         input.setBackground(BackgroundFactory.createSolidBackground(Pink.WHITE));
-        input.setPadding(10,search?26:20,10,20);
-        input.setMargin(8,search?32:22,8,22);add(input);
+        input.setPadding(Layout.sy(10),Layout.sx(search?26:20),Layout.sy(10),Layout.sx(20));
+        input.setMargin(Layout.sy(8),Layout.sx(search?32:22),Layout.sy(8),Layout.sx(22));add(input);
         tip=label(search?"输入关键词或 BV 号":"例如  "+VideoInfo.ID,18,Pink.BASE);
         if(search){
             suggestions=new Suggestions(this,input,page);
@@ -57,9 +57,9 @@ final class VideoEntry extends MainScreen {
     }
     private LabelField label(String text,int size,int color){
         LabelField l=new LabelField(UiText.t(text),Field.USE_ALL_WIDTH);
-        l.setFont(Font.getDefault().derive(Font.PLAIN,size));
+        l.setFont(Layout.font(Font.PLAIN,size));
         l.setBackground(BackgroundFactory.createSolidBackground(color));
-        l.setPadding(16,22,16,22);return l;
+        l.setPadding(Layout.sy(16),Layout.sx(22),Layout.sy(16),Layout.sx(22));return l;
     }
     protected void makeMenu(Menu m,int instance){super.makeMenu(m,instance);Pink.menu(m);}
     void submit(final String text){
@@ -130,7 +130,7 @@ final class Suggestions extends BerryField implements FieldChangeListener {
         invalidate();
     }
     public void fieldChanged(Field f,int context){refresh();}
-    protected void layout(int w,int h){setExtent(Math.min(640,w),Math.min(236,h));}
+    protected void layout(int w,int h){ensureFonts();setExtent(Math.min(Layout.sx(640),w),Math.min(Layout.sy(236),h));}
     protected void onFocus(int direction){
         super.onFocus(direction);screen.focused(true);invalidate();
     }
@@ -159,18 +159,18 @@ final class Suggestions extends BerryField implements FieldChangeListener {
     }
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-        int y=e.getY(1),row=(y-36)/40+top;
+        int y=Layout.uy(e.getY(1)),row=(y-36)/40+top;
         if(y>=36 && row<rows()){selected=row;choose();}
         return true;
     }
     protected void paint(Graphics g){
-        int w=getWidth();
+        int w=Layout.W;
         text(g,title,24,4,w-160,small,Pink.SECOND);
         if(rows()>5)right(g,(selected+1)+" / "+rows(),w-28,4,small,Pink.SECOND);
         for(int i=0;i<5 && top+i<rows();i++){
             int n=top+i,y=36+i*40;
             boolean chosen=isFocus() && selected==n;
-            if(chosen){g.setColor(Pink.tone(Pink.FOCUS));g.fillRoundRect(17,y,w-34,39,13,13);}
+            if(chosen){fillRound(g,17,y,w-34,39,13,Pink.FOCUS);}
             text(g,n==count?"清空搜索记录":values[n],32,y+7,w-68,key,n==count||chosen?Pink.WINE:Pink.INK);
         }
     }

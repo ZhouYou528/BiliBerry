@@ -34,6 +34,13 @@ final class DownloadList extends BerryField {
         owner=screen;files=owner.app.files;add=candidate;
     }
     private int offset(){return add==null?0:1;}
+    private int pageRows(){
+        if(!Layout.tall())return 4;
+        int r=(Layout.dh()-43-36-117)/72;
+        return r<4?4:r;
+    }
+    private int overlayDy(){return Layout.tall()?(Layout.dh()-480)/2:0;}
+    private int bottomInfoY(){return Layout.dh()-43-31;}
     private int rows(){return files.count+offset();}
     private Download selected(){int i=row-offset();return i>=0 && i<files.count?files.items[i]:null;}
     void update(String message){
@@ -79,14 +86,15 @@ final class DownloadList extends BerryField {
     }
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-        int x=e.getX(1),y=e.getY(1);
+        int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
         if(y<66)owner.onClose();
         else if(confirm!=null){
-            if(y>=263 && y<321 && x>82 && x<558)press(x>320?'y':'n');
-        }else if(y>=117 && y<405){
-            int i=row/4*4+(y-117)/72;
+            int dy=overlayDy();
+            if(y>=263+dy && y<321+dy && x>82 && x<558)press(x>320?'y':'n');
+        }else if(y>=117 && y<117+pageRows()*72){
+            int i=row/pageRows()*pageRows()+(y-117)/72;
             if(i<rows()){row=i;press(x>552 && selected()!=null?'x':(char)13);}
-        }else if(y>=437)press(x<220?'p':x<440?' ':'r');
+        }else if(y>=Layout.dh()-43)press(x<220?'p':x<440?' ':'r');
         return true;
     }
     private String state(Download d){
@@ -107,8 +115,8 @@ final class DownloadList extends BerryField {
             text(g,note.length()>0?note:"正在检查存储…",24,84,596,key,Pink.WINE);
         }
         if(files.ready && rows()==0)text(g,"在可下载的视频详情按 X 添加",62,217,534,key,Pink.INK);
-        if(files.ready)for(int i=row/4*4;i<Math.min(rows(),row/4*4+4);i++){
-            int y=117+i%4*72;
+        if(files.ready)for(int i=row/pageRows()*pageRows();i<Math.min(rows(),row/pageRows()*pageRows()+pageRows());i++){
+            int y=117+(i%pageRows())*72;
             boolean on=i==row;
             Download d=i<offset()?null:files.items[i-offset()];
             if(d==null && add==null)continue;
@@ -125,16 +133,17 @@ final class DownloadList extends BerryField {
                 if(d.size>0)rect(g,33,y+62,(int)(500L*d.bytes/d.size),3,Pink.MAIN);
             }
         }
-        text(g,!files.ready?"R 刷新   Back 返回":note.length()>0?note:"播放时自动暂停下载",22,406,470,small,Pink.SECOND);
-        right(g,(row/4+1)+" / "+Math.max(1,(rows()+3)/4),615,406,small,Pink.SECOND);
+        text(g,!files.ready?"R 刷新   Back 返回":note.length()>0?note:"播放时自动暂停下载",22,bottomInfoY(),470,small,Pink.SECOND);
+        right(g,(row/pageRows()+1)+" / "+Math.max(1,(rows()+pageRows()-1)/pageRows()),615,bottomInfoY(),small,Pink.SECOND);
         foot(g,"J/K 选择  回车 下载/暂停/播放  X 删除  R 刷新  Back 返回");
         if(confirm!=null){
-            int alpha=g.getGlobalAlpha();g.setGlobalAlpha(118);rect(g,0,0,640,480,0x170D1B);g.setGlobalAlpha(alpha);
-            card(g,60,151,520,191,Pink.WHITE,Pink.LINE);
-            text(g,"删除离线文件？",84,174,470,med,Pink.INK);
-            rawText(g,confirm.title,84,216,470,small,Pink.SECOND);
-            card(g,82,263,226,58,Pink.FOCUS,Pink.LINE);card(g,332,263,226,58,Pink.MAIN,Pink.MAIN);
-            text(g,"N 取消",151,278,130,key,Pink.INK);text(g,"Y 删除",402,278,129,key,0x321829);
+            int dy=overlayDy();
+            int alpha=g.getGlobalAlpha();g.setGlobalAlpha(118);rect(g,0,0,640,Layout.dh(),0x170D1B);g.setGlobalAlpha(alpha);
+            card(g,60,151+dy,520,191,Pink.WHITE,Pink.LINE);
+            text(g,"删除离线文件？",84,174+dy,470,med,Pink.INK);
+            rawText(g,confirm.title,84,216+dy,470,small,Pink.SECOND);
+            card(g,82,263+dy,226,58,Pink.FOCUS,Pink.LINE);card(g,332,263+dy,226,58,Pink.MAIN,Pink.MAIN);
+            text(g,"N 取消",151,278+dy,130,key,Pink.INK);text(g,"Y 删除",402,278+dy,129,key,0x321829);
         }
     }
 }

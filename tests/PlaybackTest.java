@@ -257,6 +257,22 @@ public final class PlaybackTest implements InvocationHandler {
         }
         System.out.println("PASS / full screen, 16:9 and 4:3, tap, Back, pause, seek and resize rejection");
     }
+    private void dialKey()throws Exception{
+        Playback view=playOnline();
+        PlayerBar bar=(PlayerBar)((net.rim.device.api.ui.container.MainScreen)view).bar;
+        Graphics g=new Graphics();
+        bar.render(g,640,480);
+        check(view.keyDown(Keypad.KEY_SEND,0));expect("setDisplaySize");
+        bar.render(g,640,480);check(bar.getHeight()==0);
+        check(view.keyDown(Keypad.KEY_SEND,0));expect("setDisplaySize");
+        bar.render(g,640,480);check(bar.getHeight()==120);
+        check(view.keyChar('F',0,0));expect("setDisplaySize");
+        check(view.keyDown(Keypad.KEY_SEND,0));expect("setDisplaySize");
+        bar.render(g,640,480);check(bar.getHeight()==120);
+        closeOnline(view);
+        check(!view.keyDown(Keypad.KEY_SEND,0));
+        System.out.println("PASS / dial key toggles full screen");
+    }
     private void verticalFullscreen()throws Exception{
         sourceWidth=360;sourceHeight=640;
         Playback view=playOnline();
@@ -665,6 +681,7 @@ public final class PlaybackTest implements InvocationHandler {
         new PlaybackTest().volumeKeys();
         new PlaybackTest().enhancements();
         new PlaybackTest().fullscreen();
+        new PlaybackTest().dialKey();
         new PlaybackTest().verticalFullscreen();
         clockSteps();earlyText();captionPaint();hotComments();controls();history();
         new PlaybackTest().authenticated(true);new PlaybackTest().authenticated(false);new PlaybackTest().local("file:///SDCard/");

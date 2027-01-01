@@ -32,75 +32,101 @@ final class Pink {
     }
 }
 abstract class BerryField extends Field {
-    private static final int TV_LEFT=20, TV_WIDTH=43, BRAND_GAP=15, BRAND_TOP=19;
-    private static final int MARK_WIDTH=131, MARK_HEIGHT=33;
-    private static final Bitmap WORDMARK=loadWordmark();
-    // White, pink and dark headers share one bitmap. Select a row even after a live theme switch.
-    private static Bitmap loadWordmark(){
-        try{
-            Bitmap mark=Bitmap.getBitmapResource("wordmark.png");
-            if(mark!=null && mark.getWidth()==MARK_WIDTH && mark.getHeight()==3*MARK_HEIGHT)return mark;
-        }catch(RuntimeException ignored){}catch(OutOfMemoryError low){}
-        return null;
+    Font big,med,small,key;
+    private Font compact;
+    private int fontRevision=-1;
+    BerryField(){super(Field.FOCUSABLE);ensureFonts();}
+    // Fonts depend on the current screen; refresh after rotation before measuring.
+    final void ensureFonts(){
+        int r=Layout.revision();
+        if(r==fontRevision)return;
+        fontRevision=r;
+        big=Layout.font(Font.BOLD,32);
+        med=Layout.font(Font.BOLD,24);
+        small=Layout.font(Font.PLAIN,19);
+        key=Layout.font(Font.BOLD,21);
+        compact=null;
+        refreshFonts();
     }
-    final Font big=Font.getDefault().derive(Font.BOLD,32);
-    final Font med=Font.getDefault().derive(Font.BOLD,24);
-    final Font small=Font.getDefault().derive(Font.PLAIN,19);
-    final Font key=Font.getDefault().derive(Font.BOLD,21);
-    BerryField(){super(Field.FOCUSABLE);}
-    protected void layout(int w,int h){setExtent(Math.min(w,Display.getWidth()),Math.min(h,Display.getHeight()));}
+    protected void refreshFonts(){}
+    protected void layout(int w,int h){
+        ensureFonts();
+        setExtent(Math.min(w,Display.getWidth()),Math.min(h,Display.getHeight()));
+    }
     protected void drawFocus(Graphics g,boolean on){}
+    // Font advances are measured on screen; convert them back to design pixels.
+    int adv(Font f,String s){return Layout.ux(f.getAdvance(s));}
     void text(Graphics g,String s,int x,int y,int width,Font f,int color){
         rawText(g,UiText.t(s),x,y,width,f,color);
     }
     void rawText(Graphics g,String s,int x,int y,int width,Font f,int color){
-        g.setFont(f);g.setColor(color==Pink.WHITE?color:Pink.tone(color));g.drawText(s,x,y,DrawStyle.ELLIPSIS,width);
+        ensureFonts();
+        g.setFont(f);g.setColor(color==Pink.WHITE?color:Pink.tone(color));
+        g.drawText(s,Layout.sx(x),Layout.sy(y),DrawStyle.ELLIPSIS,Math.max(0,Layout.sx(width)));
+    }
+    void pxText(Graphics g,String s,int x,int y,int width,Font f,int color){
+        ensureFonts();
+        g.setFont(f);g.setColor(color==Pink.WHITE?color:Pink.tone(color));
+        g.drawText(s,x,y,DrawStyle.ELLIPSIS,Math.max(0,width));
     }
     void right(Graphics g,String s,int x,int y,Font f,int color){
-        s=UiText.t(s);int w=f.getAdvance(s);text(g,s,x-w,y,w+2,f,color);
+        ensureFonts();
+        s=UiText.t(s);int w=f.getAdvance(s);
+        g.setFont(f);g.setColor(color==Pink.WHITE?color:Pink.tone(color));
+        g.drawText(s,Layout.sx(x)-w,Layout.sy(y),DrawStyle.ELLIPSIS,w+2);
+    }
+    void pxRight(Graphics g,String s,int x,int y,Font f,int color){
+        ensureFonts();
+        s=UiText.t(s);int w=f.getAdvance(s);
+        g.setFont(f);g.setColor(color==Pink.WHITE?color:Pink.tone(color));
+        g.drawText(s,x-w,y,DrawStyle.ELLIPSIS,w+2);
     }
     void rect(Graphics g,int x,int y,int w,int h,int color){
-        g.setColor(Pink.tone(color));g.fillRect(x,y,w,h);
+        Layout.fillRect(g,x,y,w,h,Pink.tone(color));
+    }
+    void fillRound(Graphics g,int x,int y,int w,int h,int r,int color){
+        Layout.fillRound(g,x,y,w,h,r,Pink.tone(color));
+    }
+    void fillRoundRaw(Graphics g,int x,int y,int w,int h,int r,int rgb){
+        Layout.fillRound(g,x,y,w,h,r,rgb);
+    }
+    void strokeRound(Graphics g,int x,int y,int w,int h,int r,int color){
+        Layout.strokeRound(g,x,y,w,h,r,Pink.tone(color));
+    }
+    void line(Graphics g,int x1,int y1,int x2,int y2,int color){
+        Layout.line(g,x1,y1,x2,y2,Pink.tone(color));
+    }
+    // Bitmaps keep their aspect ratio; in a stretched portrait layout they are centred in their box.
+    void image(Graphics g,int x,int y,int w,int h,Bitmap bitmap){
+        if(bitmap==null || w<=0 || h<=0)return;
+        if(!Layout.scaled()){g.drawBitmap(x,y,w,h,bitmap,0,0);return;}
+        int dw=Layout.px(w),dh=Layout.px(h);
+        if(dw<1)dw=1;if(dh<1)dh=1;
+        int dx=Layout.sx(x)+(Layout.sx(w)-dw)/2,dy=Layout.sy(y)+(Layout.sy(h)-dh)/2;
+        Bitmap scaled=Layout.scaled(bitmap,dw,dh);
+        if(scaled!=null)g.drawBitmap(dx,dy,dw,dh,scaled,0,0);
     }
     void card(Graphics g,int x,int y,int w,int h,int fill,int border){
-        g.setColor(Pink.tone(fill));g.fillRoundRect(x,y,w,h,18,18);
-        g.setColor(Pink.tone(border));g.drawRoundRect(x,y,w-1,h-1,18,18);
-    }
-    final void drawBrand(Graphics g,boolean onPink){
-        int x=TV_LEFT, foreground=onPink?Pink.WHITE:Pink.MAIN;
-        g.setColor(foreground);
-        g.fillRoundRect(x,19,TV_WIDTH,31,12,12);
-        for(int j=0;j<4;j++){
-            g.drawLine(x+7+j,12,x+14+j,20);
-            g.drawLine(x+32+j,12,x+25+j,20);
-        }
-        g.setColor(onPink?Pink.MAIN:Pink.tone(Pink.WHITE));
-        g.fillRoundRect(x+5,24,TV_WIDTH-10,21,7,7);
-        g.setColor(foreground);
-        for(int i=0;i<10;i++)g.fillRect(x+18+i,29+i/2,1,11-2*(i/2));
-        int left=x+TV_WIDTH+BRAND_GAP;
-        int row=onPink?1:Pink.dark()?2:0;
-        if(WORDMARK!=null)g.drawBitmap(left,BRAND_TOP,MARK_WIDTH,MARK_HEIGHT,WORDMARK,0,row*MARK_HEIGHT);
-        else text(g,"BiliBerry",left,BRAND_TOP,MARK_WIDTH,med,onPink?Pink.INK:Pink.dark()?Pink.MAIN:0xEA4078);
+        fillRound(g,x,y,w,h,18,fill);
+        strokeRound(g,x,y,w-1,h-1,18,border);
     }
     void head(Graphics g,String caption){
-        int w=getWidth();
+        ensureFonts();
         boolean onPink=!Pink.dark();
-        rect(g,0,0,w,getHeight(),Pink.BASE);
-        rect(g,0,0,w,66,onPink?Pink.MAIN:Pink.WHITE);
-        drawBrand(g,onPink);
-        right(g,caption,w-23,21,key,onPink?Pink.ON_PINK:Pink.SECOND);
+        rect(g,0,0,Layout.W,Layout.dh(),Pink.BASE);
+        rect(g,0,0,Layout.W,66,onPink?Pink.MAIN:Pink.WHITE);
+        text(g,caption,20,21,Layout.W-40,key,onPink?Pink.ON_PINK:Pink.SECOND);
     }
-    private Font compact;
     void foot(Graphics g,String hint){
-        int y=getHeight()-43;
+        ensureFonts();
+        int y=Layout.dh()-43;
         Font font=small;
         hint=UiText.t(hint);
-        if(font.getAdvance(hint)>getWidth()-38){
-            if(compact==null)compact=Font.getDefault().derive(Font.PLAIN,16);
+        if(font.getAdvance(hint)>Layout.sx(Layout.W-38)){
+            if(compact==null)compact=Layout.font(Font.PLAIN,16);
             font=compact;
         }
-        rect(g,0,y,getWidth(),43,Pink.FOCUS);
-        text(g,hint,20,y+10,getWidth()-38,font,Pink.WINE);
+        rect(g,0,y,Layout.W,43,Pink.FOCUS);
+        text(g,hint,20,y+10,Layout.W-38,font,Pink.WINE);
     }
 }

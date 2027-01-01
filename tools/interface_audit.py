@@ -11,7 +11,7 @@ import zipfile
 def check_interfaces(javap,jar):
     with zipfile.ZipFile(jar) as archive:
         names=[n[:-6].replace('/','.') for n in archive.namelist() if n.endswith('.class')]
-    listing=subprocess.check_output([str(javap),'-p','-s','-c','-classpath',str(jar)]+names).decode()
+    listing=subprocess.check_output([str(javap),'-p','-s','-c','-classpath',str(jar)]+names).decode('utf-8','replace')
     declarations={}
     calls=[]
     for line in listing.splitlines():

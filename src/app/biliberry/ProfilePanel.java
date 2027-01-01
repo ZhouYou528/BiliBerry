@@ -13,7 +13,8 @@ final class ProfilePanel extends BerryField implements FeedTarget {
     private final BiliBerry app;
     private final Account owner;
     private int cursor=4;
-    private final Font caption=Font.getDefault().derive(Font.PLAIN,17);
+    private Font caption;
+    protected void refreshFonts(){caption=Layout.font(Font.PLAIN,17);}
     private FeedTask stats,photo;
     private Catalog data;
     private String note="";
@@ -53,12 +54,12 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         avatar(view,g,user.name,face,x,y);
     }
     static void avatar(BerryField view,Graphics g,String name,Bitmap face,int x,int y){
-        if(face!=null){g.drawBitmap(x,y,40,40,face,0,0);return;}
-        g.setColor(Pink.tone(Pink.FOCUS));g.fillRoundRect(x,y,40,40,40,40);
+        if(face!=null){view.image(g,x,y,40,40,face);return;}
+        view.fillRound(g,x,y,40,40,40,Pink.FOCUS);
         String s=name;
         if(s.length()==0 || s.charAt(0)>=0xd800 && s.charAt(0)<=0xdfff)s="B";
         s=s.substring(0,1);
-        view.text(g,s,x+(40-view.key.getAdvance(s))/2,y+6,33,view.key,Pink.WINE);
+        view.text(g,s,x+(40-view.adv(view.key,s))/2,y+6,33,view.key,Pink.WINE);
     }
     boolean press(char k){
         if(k=='r'){load();return true;}
@@ -81,12 +82,26 @@ final class ProfilePanel extends BerryField implements FeedTarget {
         return true;
     }
     protected boolean navigationClick(int st,int time){choose();return true;}
+    private boolean tall(){return Layout.tall();}
+    private int tileStep(){
+        if(!tall())return 64;
+        int step=(Layout.dh()-43-14-237)/3;
+        return step<64?64:step;
+    }
+    private int tileH(){return tall()?150:55;}
+    private int[] tileRect(int n){
+        int idx=n-4;
+        return new int[]{20+(idx%2)*305,237+(idx/2)*tileStep(),295,tileH()};
+    }
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-        int x=e.getX(1),y=e.getY(1);
+        int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
         if(y<65)screen.onClose();
-        else if(y>=237 && y<429 && (y-237)%64<55 && x>=20 && x<620 && (x-20)%305<295){
-            cursor=2*((y-237)/64)+(x-20)/305;choose();
+        else if(y>=237){
+            for(int n=4;n<LABEL.length;n++){
+                int[] r=tileRect(n);
+                if(x>=r[0] && x<r[0]+r[2] && y>=r[1] && y<r[1]+r[3]){cursor=n;choose();break;}
+            }
         }else if(y>=153 && y<223 && x>=20 && x<620){
             cursor=(x-20)/150;choose();
         }else if(y>=80 && y<153)load();
@@ -111,14 +126,16 @@ final class ProfilePanel extends BerryField implements FeedTarget {
             if(cursor==n)card(g,x+4,157,142,62,Pink.FOCUS,Pink.MAIN);
             String label=KEYS.substring(n,n+1).toUpperCase()+"  "+LABEL[n];
             String value=n==3?"视频  ›":data==null?"—":n==0?data.following:n==1?data.followers:data.posts;
-            text(g,label,x+(150-caption.getAdvance(label))/2,163,136,caption,Pink.WINE);
-            text(g,value,x+Math.max(6,(150-key.getAdvance(value))/2),186,138,key,Pink.INK);
+            text(g,label,x+(150-adv(caption,label))/2,163,136,caption,Pink.WINE);
+            text(g,value,x+Math.max(6,(150-adv(key,value))/2),186,138,key,Pink.INK);
         }
         for(int n=4;n<LABEL.length;n++){
-            int x=20+n%2*305,y=237+(n-4)/2*64;
-            card(g,x,y,295,55,cursor==n?Pink.FOCUS:Pink.WHITE,cursor==n?Pink.MAIN:Pink.LINE);
-            text(g,KEYS.substring(n,n+1).toUpperCase(),x+20,y+14,37,key,Pink.WINE);
-            text(g,LABEL[n],x+66,y+14,215,key,n==TAB.length?Pink.WINE:Pink.INK);
+            int[] r=tileRect(n);
+            int x=r[0],y=r[1];
+            card(g,x,y,r[2],r[3],cursor==n?Pink.FOCUS:Pink.WHITE,cursor==n?Pink.MAIN:Pink.LINE);
+            int ty=y+(tall()?(r[3]-28)/2:14);
+            text(g,KEYS.substring(n,n+1).toUpperCase(),x+20,ty,37,key,Pink.WINE);
+            text(g,LABEL[n],x+66,ty,215,key,n==TAB.length?Pink.WINE:Pink.INK);
         }
         foot(g,(note.length()>0?note+"   ":"")+"J / K 选择   回车 打开   R 刷新   Back 返回");
     }

@@ -42,7 +42,7 @@ final class GridTest {
             }
             ok(ink>1000);mark++;
         }
-        void check(){ok(mark==1 && bar==0x22212B && inside==bar && frame==Pink.MAIN && triangle==frame);}
+        void check(){ok(mark==0 && frame==0 && inside==0 && triangle==0 && bar==0x22212B);}
     }
     private static void wordmark(){
         BiliBerry app=new BiliBerry();
@@ -50,17 +50,17 @@ final class GridTest {
         Graphics g=new Graphics();
         home.paint(g);home.paint(g);
         ((FeedPanel)new Home(app,"42").field).paint(g);
-        ok(g.homeMarks==2 && g.pinkMarks==0 && g.labels==0);
+        ok(g.homeMarks==0 && g.pinkMarks==0 && g.labels==0);
         ((LoginPanel)new LoginScreen(app).field).paint(g);
         ((FeedPanel)new Home(app).field).paint(g);
-        ok(Bitmap.loads==1 && g.homeMarks==3 && g.pinkMarks==1 && g.labels==0);
+        ok(Bitmap.loads==0 && g.homeMarks==0 && g.pinkMarks==0 && g.labels==0);
         Preferences.change(Preferences.THEME,1);
         BrandPaint dark=new BrandPaint();home.paint(dark);dark.check();
         dark=new BrandPaint();new ProgressPanel().paint(dark);dark.check();
         Preferences.change(Preferences.THEME,-1);
         home.paint(g);home.head(g,"Wi-Fi");
-        ok(Bitmap.loads==1 && g.homeMarks==4 && g.pinkMarks==2);
-        System.out.println("PASS / dark header pixels, TV, foreground and light theme restoration");
+        ok(Bitmap.loads==0 && g.homeMarks==0 && g.pinkMarks==0);
+        System.out.println("PASS / header without brand mark, dark bar colour and theme restoration");
     }
     private static void layout(BiliBerry app,String keys){
         press(app.home,"ML");
@@ -318,7 +318,8 @@ final class GridTest {
         ok(value(h,"top")==4 && value(h,"selected")==6);
         touch(h,320,81);ok(new FeedLayout().style()==1);
         touch(h,602,30);ok("search".equals(app.opened));
-        touch(h,62,30);touch(h,240,74+6*36+18);
+        touch(h,62,30);ok("search".equals(app.opened));
+        press(h,"M");touch(h,240,74+6*36+18);
         ok(app.preferences.list.touchEvent(new TouchEvent(240,166)));
         ok(app.preferences.list.touchEvent(new TouchEvent(260,390)));
         app.preferences.onClose();

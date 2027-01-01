@@ -111,7 +111,7 @@ final class SettingsList extends BerryField implements FeedTarget {
             if(Preferences.bind(row,k)){capture=false;save();}
             else result("M、Q、W 保留，请换一个字母");
         }else if(k=='j'||k=='k')move(k=='j'?1:-1);
-        else if(page==KEYS && (k==' ' || k=='p'))move(k==' '?7:-7);
+        else if(page==KEYS && (k==' ' || k=='p'))move(k==' '?pageStep():-pageStep());
         else if(page==LAYOUT && k=='l'){row=(row+1)%FeedLayout.LABEL.length;invalidate();}
         else if(k==10 || k==13)choose(1);
         else if(page==0 && SHORT.indexOf(k)>=0){row=SHORT.indexOf(k);choose(1);}
@@ -124,17 +124,31 @@ final class SettingsList extends BerryField implements FeedTarget {
         else if(!capture && dx!=0 && row<OPTIONS[page].length)choose(dx<0?-1:1);
         return true;
     }
-    private int first(){return page==KEYS?row/7*7:0;}
-    private int spacing(){return page==0?41:46;}
-    private int end(){return Math.min(first()+(page==0?SHORT.length():7),ROWS[page].length);}
+    private int pageStep(){return Layout.tall()?Math.min(7,ROWS[KEYS].length):7;}
+    private int first(){return page==KEYS?row/pageStep()*pageStep():0;}
+    private int spacing(){
+        if(!Layout.tall())return page==0?41:46;
+        int count=page==0?SHORT.length():Math.min(7,ROWS[page].length);
+        int step=(Layout.dh()-43-10-105)/Math.max(1,count);
+        return step<46?46:step;
+    }
+    private int layoutTop(){return 74;}
+    private int layoutStep(){
+        if(!Layout.tall())return 90;
+        int step=(Layout.dh()-43-10-74)/FeedLayout.LABEL.length;
+        return step<90?90:step;
+    }
+    private int layoutCardH(){return Layout.tall()?layoutStep()-10:85;}
+    private int end(){return Math.min(first()+(page==0?SHORT.length():pageStep()),ROWS[page].length);}
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-        int x=e.getX(1),y=e.getY(1);
+        int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
         if(y<66){owner.onClose();return true;}
         if(capture || job!=null)return true;
-        if(y>=437){if(page==KEYS)move(x<320?-7:7);else owner.onClose();return true;}
+        if(y>=Layout.dh()-43){if(page==KEYS)move(x<320?-pageStep():pageStep());else owner.onClose();return true;}
         if(page==LAYOUT){
-            if(y>=74 && y<74+90*FeedLayout.LABEL.length){row=(y-74)/90;choose(1);}
+            int step=layoutStep();
+            if(y>=layoutTop() && y<layoutTop()+step*FeedLayout.LABEL.length){row=(y-layoutTop())/step;choose(1);}
             return true;
         }
         int i=first()+(y-105)/spacing();
@@ -162,17 +176,21 @@ final class SettingsList extends BerryField implements FeedTarget {
             case BREAKS:return "开启后限制互动，每 20 分钟休息 5 分钟";
             case STORAGE:return "清理图片不影响离线视频和账号";
         }
-        return "BiliBerry   /   "+BiliBerry.VERSION;
+        return "BiliBerry   /   v"+BiliBerry.VERSION+"   ·   "+BiliBerry.FLAVOR;
     }
     private void paintLayout(Graphics g){
+        int step=layoutStep(),ch=layoutCardH();
         for(int i=0;i<FeedLayout.LABEL.length;i++){
-            int y=74+i*90;
+            int y=layoutTop()+i*step;
             boolean on=i==row;
-            card(g,16,y,608,85,on?Pink.FOCUS:Pink.WHITE,on?Pink.MAIN:Pink.LINE);
-            GridView.diagram(g,i,36,y+23,on?Pink.WINE:Pink.SECOND);
-            text(g,FeedLayout.LABEL[i],112,y+12,365,key,on?Pink.WINE:Pink.INK);
-            text(g,FeedLayout.DESCRIPTION[i],112,y+45,365,small,Pink.SECOND);
-            if(i==owner.layout.style())right(g,"当前",602,y+29,small,Pink.WINE);
+            card(g,16,y,608,ch,on?Pink.FOCUS:Pink.WHITE,on?Pink.MAIN:Pink.LINE);
+            boolean tall=Layout.tall();
+            int dy=tall?(ch-42)/2:23;
+            int ty=tall?y+(ch-70)/2:y+12;
+            GridView.diagram(g,i,36,y+dy,on?Pink.WINE:Pink.SECOND);
+            text(g,FeedLayout.LABEL[i],112,ty,365,key,on?Pink.WINE:Pink.INK);
+            text(g,FeedLayout.DESCRIPTION[i],112,ty+33,365,small,Pink.SECOND);
+            if(i==owner.layout.style())right(g,"当前",602,tall?y+(ch-24)/2:y+29,small,Pink.WINE);
         }
         foot(g,"J 下   K 上   回车 应用   Back 取消");
     }
@@ -188,7 +206,7 @@ final class SettingsList extends BerryField implements FeedTarget {
             card(g,16,y,608,step-3,on?Pink.FOCUS:Pink.WHITE,on?Pink.MAIN:Pink.LINE);
             text(g,ROWS[page][i],34,y+(step-28)/2,315,key,on?Pink.WINE:Pink.INK);
             String v=page==FILTERS && i==4 && Preferences.words.length()>0?Preferences.words:UiText.t(value(i));
-            rawText(g,v,Math.max(354,601-small.getAdvance(v)),y+(step-26)/2,249,small,Pink.WINE);
+            rawText(g,v,Math.max(354,601-adv(small,v)),y+(step-26)/2,249,small,Pink.WINE);
         }
         foot(g,page==0?"J/K 选择   回车 打开   Back 返回":page==KEYS?"J/K 选择   P/空格 翻页   回车 改键   Back 返回":"J/K 选择   B/N 调节   回车 打开   Back 返回");
     }
@@ -209,7 +227,7 @@ final class WordEditor extends MainScreen {
             }
             protected boolean navigationClick(int status,int time){return commit();}
         };
-        edit.setText(Preferences.words);edit.setPadding(14,18,14,18);
+        edit.setText(Preferences.words);edit.setPadding(Layout.sy(14),Layout.sx(18),Layout.sy(14),Layout.sx(18));
         edit.setBackground(net.rim.device.api.ui.decor.BackgroundFactory.createSolidBackground(Pink.FOCUS));
         add(edit);hint=new LabelField(UiText.t("逗号分隔，最多 20 个词。回车保存，Back 取消"),Field.USE_ALL_WIDTH);add(hint);
     }

@@ -16,7 +16,7 @@ import bbl21.me.security.SecureRandom;
 final class ApiTLS extends DefaultTlsClient implements TlsAuthentication, BiliTlsCurves.Progress {
     static final String PASSPORT="passport.bilibili.com",GAME="passport.biligame.com";
     private static final String LOGIN_GAME="230ad19c276a6d68a98c0ea0dedc4aafc8853ecce0cae229ec75bd8a3a42f656";
-    static final String UPDATES="raw.githubusercontent.com";
+    static final String UPDATES="ota-disabled.invalid";
     private static final String UPDATE_PIN="8be57550d63d668c077e57efa67a7f2be66118f3ecf5e29f92720e69e68a055a";
     static final String SITE="www.bilibili.com";
     static final String HOST="api.bilibili.com";

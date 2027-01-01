@@ -27,6 +27,7 @@ final class LiveText implements FeedTarget,Runnable {
     private long lastPaint,frameTimeTotal;
     private final int[] visibleRows=new int[5];
     private Font font;
+    private int fontRev=-1;
     private boolean drawn,preview;
     private int mode,canvasWidth=640,canvasHeight=90;
     private long previewUntil;
@@ -121,10 +122,10 @@ final class LiveText implements FeedTarget,Runnable {
         if(segment.count>0){ready();arrange();}
         else if(complete)message="这一段暂无弹幕";
     }
-    private int rows(){return Math.max(1,Math.min(lanes.length,canvasHeight/(prefs.font()+5+Preferences.get(Preferences.GAP)*5)));}
+    private int rows(){return Math.max(1,Math.min(lanes.length,canvasHeight/Math.max(1,Layout.sy(prefs.font()+5+Preferences.get(Preferences.GAP)*5))));}
     private void arrange(){
         if(mode!=1)return;
-        if(font==null)font=Font.getDefault().derive(Font.BOLD,prefs.font());
+        if(font==null || fontRev!=Layout.revision()){font=Layout.font(Font.BOLD,prefs.font());fontRev=Layout.revision();}
         if(segment==null)return;
         int count=rows(),lane=0;
         for(int i=0;i<count;i++)lanes[i]=-1;
@@ -194,7 +195,7 @@ final class LiveText implements FeedTarget,Runnable {
                 if(age<0)break;
                 if(track[i]>=0 && age<prefs.period()){
                     // Do not measure an entire six-minute response on the UI thread.
-                    if(widths[i]==0)widths[i]=Math.min(460,font.getAdvance(segment.items[i].title));
+                    if(widths[i]==0)widths[i]=Math.min(Layout.sx(460),font.getAdvance(segment.items[i].title));
                     visibleRows[visibleCount++]=i;
                     if(segment.items[i].dmMode<4)scrolling=true;
                 }
@@ -218,16 +219,17 @@ final class LiveText implements FeedTarget,Runnable {
             redraw();
     }
     private int laneY(int i){
-        int room=Math.max(0,canvasHeight-prefs.font()-14);
-        if(segment.items[i].dmMode==4)return 6+room;
-        return 6+Math.min(room,track[i]*(prefs.font()+5+Preferences.get(Preferences.GAP)*5));
+        int room=Math.max(0,canvasHeight-Layout.fontPx(prefs.font())-Layout.sy(14));
+        if(segment.items[i].dmMode==4)return Layout.sy(6)+room;
+        return Layout.sy(6)+Math.min(room,track[i]*Math.max(1,Layout.sy(prefs.font()+5+Preferences.get(Preferences.GAP)*5)));
     }
     // Invalidate the vertical span of current and previous rows, including the text shadow.
     private void redraw(){
-        int first=preview?8:canvasHeight,end=preview?prefs.font()+22:0;
+        int px=Layout.fontPx(prefs.font());
+        int first=preview?Layout.sy(8):canvasHeight,end=preview?px+Layout.sy(22):0;
         if(!preview)for(int j=0;j<visibleCount;j++){
             int y=laneY(visibleRows[j]);
-            first=Math.min(first,y-3);end=Math.max(end,y+prefs.font()+10);
+            first=Math.min(first,y-Layout.sy(3));end=Math.max(end,y+px+Layout.sy(10));
         }
         int from=dirtyTo==0?first:Math.min(first,dirtyFrom);
         int to=Math.max(end,dirtyTo);
@@ -262,13 +264,14 @@ final class LiveText implements FeedTarget,Runnable {
         g.setColor(rgb);g.drawText(title,x,y,DrawStyle.ELLIPSIS,limit);
     }
     void paint(Graphics g){
+        if(font==null || fontRev!=Layout.revision()){font=Layout.font(Font.BOLD,prefs.font());fontRev=Layout.revision();}
         if((!drawn && !preview) || font==null || mode!=1)return;
         long start=System.currentTimeMillis(),position=frameTime(start);
         int alpha=g.getGlobalAlpha();
         try{
             g.setFont(font);g.setGlobalAlpha(prefs.alpha());
             if(preview){
-                line(g,"画面弹幕已开启",20,12,200,prefs.color(0xFFFFFF));
+                line(g,"画面弹幕已开启",Layout.sx(20),Layout.sy(12),Layout.sx(200),prefs.color(0xFFFFFF));
                 return;
             }
             if(segment==null)return;
@@ -283,7 +286,7 @@ final class LiveText implements FeedTarget,Runnable {
                 if(item.dmMode>=4)x=Math.max(0,(canvasWidth-widths[i])/2);
                 int y=laneY(i);
                 if(x<canvasWidth)firstDraw();
-                line(g,item.title,x,y,460,prefs.color(item.color));
+                line(g,item.title,x,y,Layout.sx(460),prefs.color(item.color));
             }
         }finally{g.setGlobalAlpha(alpha);}
         nextFrame(start);

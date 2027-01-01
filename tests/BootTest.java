@@ -43,10 +43,10 @@ final class BootTest {
         Graphics fallback=new Graphics();
         FeedPanel home=(FeedPanel)h.field;
         home.paint(fallback);home.head(fallback,"Wi-Fi");
-        ok(fallback.labels==2 && fallback.homeMarks==0 && fallback.pinkMarks==0);
+        ok(fallback.labels==0 && fallback.homeMarks==0 && fallback.pinkMarks==0);
         Preferences.change(Preferences.THEME,1);
         home.paint(fallback);home.head(fallback,"Wi-Fi");
-        ok(fallback.labels==4 && fallback.homeMarks==0 && fallback.pinkMarks==0);
+        ok(fallback.labels==0 && fallback.homeMarks==0 && fallback.pinkMarks==0);
         Preferences.change(Preferences.THEME,-1);
         app.process();
         ok(app.account.remembered && FeedTask.last.page.mode==Catalog.RECOMMEND);

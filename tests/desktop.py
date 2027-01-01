@@ -14,7 +14,7 @@ def compile_test(folder, javac, api, root, call):
             public static int getWidth(){return 640;}
             public static int getHeight(){return 480;}
         }''',
-        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32,KEY_VOLUME_UP=4096,KEY_VOLUME_DOWN=4097; public static char map(int c){return (char)c;} public static int key(int c){return c;} }',
+        'net.rim.device.api.ui.Keypad':'public class Keypad { public static final int KEY_SPACE=32,KEY_SEND=17,KEY_END=18,KEY_VOLUME_UP=4096,KEY_VOLUME_DOWN=4097; public static char map(int c){return (char)c;} public static int key(int c){return c;} }',
         'net.rim.device.api.ui.Field':'''public class Field {
             public static final long NON_FOCUSABLE=0;
             private int width,height;
@@ -67,12 +67,23 @@ def compile_test(folder, javac, api, root, call):
         }''',
         'app.biliberry.BerryField':'''import net.rim.device.api.ui.*;
         class BerryField extends Field {
+            BerryField(){ensureFonts();}
             Font key=Font.getDefault();
             void invalidate(){}
             void rawText(Object... a){text(a);}
             void text(Object... a){Graphics g=(Graphics)a[0];g.labels.add((String)a[1]);g.labelX=(Integer)a[2];}
             void right(Object... a){}
             void rect(Object... a){Graphics g=(Graphics)a[0];g.rectX=(Integer)a[1];g.rectWidth=(Integer)a[3];}
+            void fillRound(Object... a){}
+            void fillRoundRaw(Object... a){}
+            void strokeRound(Object... a){}
+            void line(Object... a){}
+            void image(Object... a){}
+            void pxText(Object... a){text(a);}
+            void pxRight(Object... a){right(a);}
+            int adv(Font f,String s){return s.length()*20;}
+            void ensureFonts(){refreshFonts();}
+            protected void refreshFonts(){}
             protected boolean touchEvent(TouchEvent e){return false;}
         }''',
         'app.biliberry.FeedTask':'''final class FeedTask {
@@ -94,6 +105,7 @@ def compile_test(folder, javac, api, root, call):
         'net.rim.device.api.ui.Font':'''public class Font {
             public static final int PLAIN=0,BOLD=1;
             public int getAdvance(String s){return s.length()*20;}
+            public int getHeight(){return 20;}
             public static Font getDefault(){return new Font();}
             public Font derive(int a,int b){return this;}
         }''',

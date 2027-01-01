@@ -39,12 +39,16 @@ final class PlayerMenu extends MainScreen {
         return (choices.playing!=null && choices.playing.volumeKey(code)) || super.keyRepeat(code,time);
     }
     private static final class Options extends BerryField {
-        private static final int TOP=169,ROW=51;
+        private static final int TOP=169;
+        private int rowH(){return Layout.tall()?(Layout.dh()-43-14-TOP)/(PlayerPrefs.NAMES.length-2):51;}
+        private int pageRows(){int r=(Layout.dh()-43-105)/47;return r<7?7:r;}
+        private int toolStep(){return Layout.tall()?(Layout.dh()-43-14-110)/4:80;}
+        private int toolH(){return Layout.tall()?toolStep()-14:69;}
         private final PlayerMenu menu;
         private final PlayerPrefs prefs;
         private int row=2;
         private Font sample;
-        private int size;
+        private int size,sampleRev=-1;
         private static final String KEYS="ehaisbd";
         private static final String[] LABELS={"切换分 P","视频合集","自动连播","播放信息","视频字幕","后台听","弹幕样式"};
         private static final int STYLE=LABELS.length-1;
@@ -85,7 +89,7 @@ final class PlayerMenu extends MainScreen {
             if(page>1){
                 if(enter)pick(index);
                 else{
-                    int step=k=='j'?1:k=='k'?-1:k==' '?7:k=='p'?-7:0;
+                    int step=k=='j'?1:k=='k'?-1:k==' '?pageRows():k=='p'?-pageRows():0;
                     index=Math.max(0,Math.min(rows()-1,index+step));invalidate();
                 }
             }else if(k=='c'){menu.done();playing.option(k);}
@@ -108,24 +112,28 @@ final class PlayerMenu extends MainScreen {
         protected boolean navigationClick(int status,int time){if(page!=0)return press((char)13);adjust(1);return true;}
         protected boolean touchEvent(TouchEvent e){
             if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-            int x=e.getX(1),y=e.getY(1);
+            int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
             if(y<66)menu.onClose();
             else if(page>1){
-                if(y>=437)press(x<320?'p':' ');
-                else if(y>=105 && y<434)pick(index/7*7+(y-105)/47);
-            }else if(y>=437)menu.done();
+                if(y>=Layout.dh()-43)press(x<320?'p':' ');
+                else if(y>=105 && y<105+pageRows()*47)pick(index/pageRows()*pageRows()+(y-105)/47);
+            }else if(y>=Layout.dh()-43)menu.done();
             else if(page==1){
                 if(y<110 && x>=420)return press('c');
-                int row=(y-110)/80,first=row*2;
-                if(y>=110 && first<=STYLE && (y-110)%80<69 && x>=16 && x<624){
+                int step=toolStep(),ch=toolH();
+                int row=(y-110)/step,first=row*2;
+                if(y>=110 && first<=STYLE && (y-110)%step<ch && x>=16 && x<624){
                     if(first==STYLE)run(STYLE);
                     else if(x<314 || x>=326)run(first+(x>=326?1:0));
                 }
             }
-            else if(y>=TOP && y<TOP+ROW*(PlayerPrefs.NAMES.length-2)){
-                row=2+(y-TOP)/ROW;
-                if(x>=335)adjust(x<429?-1:1);
-                else invalidate();
+            else{
+                int rh=rowH();
+                if(y>=TOP && y<TOP+rh*(PlayerPrefs.NAMES.length-2)){
+                    row=2+(y-TOP)/rh;
+                    if(x>=335)adjust(x<429?-1:1);
+                    else invalidate();
+                }
             }
             return true;
         }
@@ -144,18 +152,20 @@ final class PlayerMenu extends MainScreen {
             rawText(g,video.title,22,75,page==1?385:592,small,Pink.SECOND);
             if(page==1){
                 right(g,playing.commenting()?"C  关闭热评":"C  边播看热评",612,75,small,Pink.WINE);
+                int step=toolStep(),ch=toolH();
                 for(int n=0;n<LABELS.length;n++){
-                    int x=16+(n%2)*310,y=110+(n/2)*80,width=n==STYLE?608:298;
+                    int x=16+(n%2)*310,y=110+(n/2)*step,width=n==STYLE?608:298;
                     boolean off=n==0 && !video.multipart || n==1 && !video.hasAlbum();
-                    card(g,x,y,width,69,n==focus?Pink.FOCUS:Pink.WHITE,n==focus?Pink.MAIN:Pink.LINE);
-                    text(g,KEYS.substring(n,n+1).toUpperCase(),x+15,y+21,32,key,Pink.WINE);
-                    text(g,LABELS[n],x+51,y+21,132,key,off?0x988B94:Pink.INK);
-                    right(g,value(n),x+width-17,y+23,small,Pink.SECOND);
+                    card(g,x,y,width,ch,n==focus?Pink.FOCUS:Pink.WHITE,n==focus?Pink.MAIN:Pink.LINE);
+                    int ty=y+(ch-27)/2;
+                    text(g,KEYS.substring(n,n+1).toUpperCase(),x+15,ty,32,key,Pink.WINE);
+                    text(g,LABELS[n],x+51,ty,132,key,off?0x988B94:Pink.INK);
+                    right(g,value(n),x+width-17,ty+2,small,Pink.SECOND);
                 }
                 foot(g,"J / K 选择   回车 打开   M / Back 返回播放");return;
             }
-            int top=index/7*7;
-            for(int i=top;i<Math.min(rows(),top+7);i++){
+            int pr=pageRows(),top=index/pr*pr;
+            for(int i=top;i<Math.min(rows(),top+pr);i++){
                 int y=105+(i-top)*47;
                 if(i==index)card(g,14,y,612,45,Pink.FOCUS,Pink.MAIN);
                 boolean current=page==2?i==video.index:video.album.ids[i].equals(video.id);
@@ -169,8 +179,8 @@ final class PlayerMenu extends MainScreen {
             if(page!=0){tools(g);return;}
             head(g,"弹幕样式   ·   完成");
             card(g,16,78,608,83,0x202031,0x202031);
-            if(sample==null || size!=prefs.font()){
-                size=prefs.font();sample=Font.getDefault().derive(Font.BOLD,size);
+            if(sample==null || size!=prefs.font() || sampleRev!=Layout.revision()){
+                size=prefs.font();sample=Layout.font(Font.BOLD,size);sampleRev=Layout.revision();
             }
             rect(g,33,90,4,58,0x494956);
             rect(g,33,90,4,58*prefs.height()/360,Pink.MAIN);
@@ -179,19 +189,21 @@ final class PlayerMenu extends MainScreen {
             text(g,"画面弹幕预览",55,116-size/2,304,sample,prefs.color(0xFF91B5));
             g.setGlobalAlpha(alpha);
             right(g,"播放时按 "+Preferences.key('p')+" 切换位置",600,107,small,0xCCCCDD);
-            card(g,16,TOP,608,ROW*(PlayerPrefs.NAMES.length-2),Pink.WHITE,Pink.LINE);
+            int rh=rowH();
+            card(g,16,TOP,608,rh*(PlayerPrefs.NAMES.length-2),Pink.WHITE,Pink.LINE);
             for(int i=2;i<PlayerPrefs.NAMES.length;i++){
-                int y=TOP+ROW*(i-2);
+                int y=TOP+rh*(i-2);
                 if(i==row){
-                    g.setColor(Pink.tone(Pink.FOCUS));g.fillRoundRect(20,y+2,600,ROW-4,16,16);
-                    rect(g,20,y+11,4,29,Pink.MAIN);
+                    fillRound(g,20,y+2,600,rh-4,16,Pink.FOCUS);
+                    rect(g,20,y+(rh-29)/2,4,29,Pink.MAIN);
                 }else if(i>2 && i-1!=row)rect(g,38,y,560,1,Pink.LINE);
-                text(g,PlayerPrefs.NAMES[i],42,y+10,158,key,i==row?Pink.WINE:Pink.INK);
-                text(g,"‹",368,y+8,32,med,Pink.WINE);
+                int ty=y+(rh-31)/2;
+                text(g,PlayerPrefs.NAMES[i],42,ty,158,key,i==row?Pink.WINE:Pink.INK);
+                text(g,"‹",368,ty-2,32,med,Pink.WINE);
                 String value=prefs.label(i);
-                int x=487-small.getAdvance(value)/2;
-                text(g,value,x,y+12,580-x,small,i==row?Pink.WINE:Pink.INK);
-                text(g,"›",589,y+8,22,med,Pink.WINE);
+                int x=487-adv(small,value)/2;
+                text(g,value,x,ty+2,580-x,small,i==row?Pink.WINE:Pink.INK);
+                text(g,"›",589,ty-2,22,med,Pink.WINE);
             }
             foot(g,"J / K 选择    B / N 调节    中键 切换    M / Back 完成");
         }

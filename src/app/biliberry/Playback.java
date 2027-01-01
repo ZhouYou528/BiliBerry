@@ -79,10 +79,25 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         return true;
     }
     void foreground(){
-        if(!audioOnly || cancelled || !displaying)return;
+        if(!displaying || cancelled)return;
+        syncOrientation();
+        if(!audioOnly)return;
         audioOnly=false;
         try{videoControl.setVisible(true);}catch(Exception ignored){}
         bar.apply();
+    }
+    private int lastDisplayW,lastDisplayH;
+    // Follow the device rotation while a video is open: refit the native video
+    // and let the controls and danmaku overlay relayout for the new screen.
+    private void syncOrientation(){
+        int w=Display.getWidth(),h=Display.getHeight();
+        if(w==lastDisplayW && h==lastDisplayH)return;
+        lastDisplayW=w;lastDisplayH=h;
+        if(cancelled || !displaying || videoControl==null || surface==null)return;
+        try{
+            resizeVideo(full);
+            if(bar!=null){bar.relayout();if(!audioOnly)bar.apply();}
+        }catch(Exception e){LogBook.failure("PLAYER rotate",e);}
     }
     String stats(){
         RemoteSource s=remote;
@@ -142,7 +157,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         // Keep the status label stable across pause and resume to avoid a
         // relayout while the decoder switches to a still frame.
         status = new LabelField(online==null?route+"     空格 暂停 / 继续     Back 返回":"   Back  取消并返回");
-        status.setFont(Font.getDefault().derive(Font.PLAIN, 20));
+        status.setFont(Layout.font(Font.PLAIN, 20));
         status.setBackground(BackgroundFactory.createSolidBackground(Pink.FOCUS));
         setStatus(status);
         if(online!=null){loadingPanel=new LoadingPanel(online.title);add(loadingPanel);}
@@ -178,15 +193,23 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
     boolean setOverlay(int height,boolean comments){
         return surface!=null && surface.overlay(height,comments);
     }
-    int overlayWidth(){return surface==null?640:surface.overlayWidth();}
-    int pictureWidth(){return surface==null?640:surface.pictureWidth();}
-    int pictureHeight(){return surface==null?360:surface.pictureHeight();}
+    int overlayWidth(){return surface==null?Layout.sx(640):surface.overlayWidth();}
+    int pictureWidth(){return surface==null?Layout.sx(640):surface.pictureWidth();}
+    int pictureHeight(){return surface==null?Layout.sy(360):surface.pictureHeight();}
+    static int videoWidth(){return Math.min(Display.getWidth(),Layout.sx(640));}
+    static int videoHeight(boolean expanded,int width){
+        int bar=Layout.sy(PlayerBar.NORMAL_HEIGHT);
+        if(expanded)return Display.getHeight();
+        if(Layout.tall())return Display.getHeight()-bar;
+        return Math.min(Display.getHeight()-bar,width*9/16);
+    }
     // Only resize the existing native video field. Playback and buffering continue.
     private void resizeVideo(boolean expanded) throws Exception {
-        int width=Math.min(Display.getWidth(),640);
-        int height=expanded?Display.getHeight():Math.min(Display.getHeight()-PlayerBar.NORMAL_HEIGHT,width*9/16);
+        int width=videoWidth();
+        int height=videoHeight(expanded,width);
         if(width<2 || height<2)throw new IllegalStateException("display size");
         surface.fit(videoControl,width,height,sourceWidth,sourceHeight);
+        lastDisplayW=Display.getWidth();lastDisplayH=Display.getHeight();
     }
     void toggleFull(){
         if(!displaying || cancelled || menuOpen || bar==null || surface==null || videoControl==null)return;
@@ -248,6 +271,15 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         }
         return super.keyChar(c,flags,time);
     }
+    private boolean sendActive(){
+        return !cancelled && displaying && !menuOpen && !audioOnly && bar!=null && surface!=null && videoControl!=null;
+    }
+    // The handset's dial/send key doubles as the full-screen toggle while a video is playing.
+    boolean sendKey(int code){
+        if(Keypad.key(code)!=Keypad.KEY_SEND || !sendActive())return false;
+        toggleFull();
+        return true;
+    }
     boolean volumeKey(int code){
         int key=Keypad.key(code);
         if(key!=Keypad.KEY_VOLUME_UP && key!=Keypad.KEY_VOLUME_DOWN)return false;
@@ -259,10 +291,11 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         return true;
     }
     protected boolean keyDown(int code,int time){
-        return volumeKey(code) || super.keyDown(code,time);
+        return volumeKey(code) || sendKey(code) || super.keyDown(code,time);
     }
     protected boolean keyRepeat(int code, int time) {
         if(volumeKey(code))return true;
+        if(Keypad.key(code)==Keypad.KEY_SEND && sendActive())return true;
         if(Keypad.key(code)==Keypad.KEY_SPACE)return true;
         char k=Preferences.action(Keypad.map(code));
         if(online!=null && (k=='j'||k=='l')){
@@ -316,7 +349,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
                     try{
                         if(surface!=null)resizeVideo(false);
                         else{
-                            int w=Math.min(Display.getWidth(),640);
+                            int w=Math.min(Display.getWidth(),Layout.sx(640));
                             vc.setDisplaySize(w,w*9/16);
                         }
                     }catch(Exception e){LogBook.failure(route+" SIZE",e);}
@@ -416,6 +449,7 @@ final class Playback extends MainScreen implements Runnable, PlayerListener {
         app.invokeLater(new Runnable(){
             public void run(){
                 try{if(!cancelled && displaying && !menuOpen && !audioOnly){
+                    syncOrientation();
                     bar.buffering(buffering);bar.tick(ms,buffer,pause);
                 }}
                 finally{queued=false;}

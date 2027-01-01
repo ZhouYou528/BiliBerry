@@ -12,7 +12,7 @@ check((OUT/(NAME+'.jad')).read_bytes(),(OUT/'bundle.bin').read_bytes())
 # A regression check for the new layout, not a claim about firmware limits.
 for cls in ('BBClient','BBClientFlow','BBServerHello')+STEPS:
     listing=subprocess.check_output([str(HOME/'bin/javap'),'-p','-c','-classpath',
-        str(OUT/'client.jar'),'bbl21.bc.crypto.tls.'+cls]).decode('utf-8')
+        str(OUT/'client.jar'),'bbl21.bc.crypto.tls.'+cls]).decode('utf-8','replace')
     methods=listing.split('Code:')[1:]
     assert methods and all(m.count('switch {')<=1 for m in methods),cls
     last=max(int(v) for v in re.findall(r'^\s+(\d+): [a-z]',listing,re.M))

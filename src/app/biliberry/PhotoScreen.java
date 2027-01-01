@@ -62,18 +62,20 @@ final class PhotoScreen extends MainScreen {
         protected boolean navigationClick(int status,int time){move(1);return true;}
         protected boolean touchEvent(TouchEvent e){
             if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-            if(e.getY(1)<66)onClose();
+            int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
+            if(y<66)onClose();
             else if(photo==null && task==null)load();
-            else move(e.getX(1)<320?-1:1);
+            else move(x<320?-1:1);
             return true;
         }
         protected void paint(Graphics g){
             head(g,"‹  图片    "+(index+1)+" / "+photos.count);
-            rect(g,0,66,640,371,0x1B1922);
+            int areaH=Layout.dh()-43-66;
+            rect(g,0,66,640,areaH,0x1B1922);
             if(photo!=null){
                 int w=photo.getWidth(),h=photo.getHeight();
-                g.drawBitmap((getWidth()-w)/2,66+(371-h)/2,w,h,photo,0,0);
-            }else text(g,hint,(640-key.getAdvance(hint))/2,225,440,key,Pink.WHITE);
+                image(g,(Layout.W-w)/2,66+(areaH-h)/2,w,h,photo);
+            }else text(g,hint,(640-adv(key,hint))/2,Layout.tall()?66+(areaH-24)/2:225,440,key,Pink.WHITE);
             foot(g,"B / N 切换图片    R 重试    Back 返回");
         }
     }
