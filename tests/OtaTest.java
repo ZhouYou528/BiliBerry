@@ -21,7 +21,7 @@ public final class OtaTest {
         catch(IOException expected){checks++;}
     }
     public static void main(String[] args)throws Exception{
-        ok(Ota.ROOT.equals("/ZhouYou528/BiliBerry/ota/"));
+        ok(Ota.ROOT.equals("/ota-disabled/") && !"raw.githubusercontent.com".equals(ApiTLS.UPDATES) && !BiliBerry.UPSTREAM_OTA);
         Path p=Paths.get(args[0]);
         byte[] jad=Files.readAllBytes(p.resolve("BiliBerry.jad"));
         String ver=Files.readAllLines(p.resolve("BiliBerry.jad")).get(1).split(": ")[1];

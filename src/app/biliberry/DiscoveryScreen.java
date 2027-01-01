@@ -149,43 +149,69 @@ final class ExplorePanel extends DiscoveryPanel {
         else if(focus==1){trends=true;focus=0;resume();}
         else app.browse(Catalog.REGION,Discovery.IDS[focus-2]);
     }
+    private boolean tall(){return Layout.tall();}
+    private int topY(){return 84;}
+    private int topH(){return tall()?104:64;}
+    private int zoneLabelY(){return tall()?topY()+topH()+24:166;}
+    private int zoneTop(){return tall()?zoneLabelY()+40:207;}
+    private int zoneStep(){return tall()?(Layout.dh()-43-12-zoneTop())/3:72;}
+    private int zoneH(){return tall()?Math.min(150,zoneStep()-20):60;}
+    private int trendRows(){if(!tall())return 5;return data==null||data.count==0?5:(data.count+1)/2;}
+    private int trendStep(){
+        if(!tall())return 67;
+        int avail=Layout.dh()-43-12-85;
+        int s=avail/Math.max(1,trendRows());
+        if(s>110)s=110;
+        if(s<56)s=56;
+        return s;
+    }
+    private int trendH(){return trendStep()-(tall()?12:11);}
     protected boolean touchEvent(TouchEvent e){
         if(e.getEvent()!=TouchEvent.CLICK)return super.touchEvent(e);
-        int x=e.getX(1)-20,y=e.getY(1);
+        int x=Layout.ux(e.getX(1))-20,y=Layout.uy(e.getY(1));
         if(y<66){screen.onClose();return true;}
-        if(!trends && y>=155 && y<201 && x>370){findUsers();return true;}
-        if(trends && y>=437){read(Catalog.TRENDS,"");return true;}
+        int fy0=tall()?zoneLabelY()-10:155,fy1=tall()?zoneLabelY()+34:201;
+        if(!trends && y>=fy0 && y<fy1 && x>370){findUsers();return true;}
+        if(trends && y>=Layout.dh()-43){read(Catalog.TRENDS,"");return true;}
         if(x<0 || x>=600)return true;
         if(trends){
-            if(y<85 || y>=420 || x%305>=295 || (y-85)%67>=56)return true;
-            int n=x/305*5+(y-85)/67;
+            int step=trendStep(),h=trendH();
+            if(y<85 || x%305>=295 || y>=85+trendRows()*step || (y-85)%step>=h)return true;
+            int n=(x/305)*trendRows()+(y-85)/step;
             if(data==null || n>=data.count)return true;
             focus=n;
-        }else if(y>=84 && y<148 && x%305<295)focus=x/305;
-        else if(y>=207 && y<423 && (y-207)%72<60 && x%153<141)
-            focus=2+x/153+4*((y-207)/72);
+        }else if(y>=topY() && y<topY()+topH() && x%305<295)focus=x/305;
+        else if(y>=zoneTop() && y<zoneTop()+3*zoneStep() && (y-zoneTop())%zoneStep()<zoneH() && x%153<141)
+            focus=2+x/153+4*((y-zoneTop())/zoneStep());
         else return true;
         choose();return true;
     }
     protected void paint(Graphics g){
         head(g,trends?"‹  实时热搜":"‹  发现");
         if(trends){
-            if(note.length()>0)text(g,note,25,204,590,key,Pink.SECOND);
-            if(data!=null)for(int i=0;i<data.count;i++){
-                int x=20+i/5*305,y=85+i%5*67;
-                card(g,x,y,295,56,i==focus?Pink.FOCUS:Pink.WHITE,i==focus?Pink.MAIN:Pink.LINE);
-                text(g,""+(i+1),x+13,y+15,35,key,i<3?Pink.WINE:Pink.SECOND);
-                text(g,data.items[i].title,x+53,y+16,228,small,Pink.INK);
+            if(note.length()>0){
+                int ny=tall()?Layout.dh()/2-40:204;
+                text(g,note,25,ny,590,key,Pink.SECOND);
+            }
+            if(data!=null){
+                int rows=trendRows(),step=trendStep(),h=trendH();
+                for(int i=0;i<data.count;i++){
+                    int x=20+(i/rows)*305,y=85+(i%rows)*step;
+                    card(g,x,y,295,h,i==focus?Pink.FOCUS:Pink.WHITE,i==focus?Pink.MAIN:Pink.LINE);
+                    int ty=y+(h-28)/2;
+                    text(g,""+(i+1),x+13,ty,35,key,i<3?Pink.WINE:Pink.SECOND);
+                    text(g,data.items[i].title,x+53,ty+1,228,small,Pink.INK);
+                }
             }
             foot(g,"J / K 选择   B / N 换列   回车 搜索   R 刷新   Back 返回");
             return;
         }
-        tile(g,0,"R    全站排行榜",20,84,295,64);
-        tile(g,1,"T    实时热搜",325,84,295,64);
-        text(g,"分区新作",23,166,300,key,Pink.INK);
-        right(g,"U   搜 UP 主  ›",612,166,small,Pink.WINE);
+        tile(g,0,"R    全站排行榜",20,topY(),295,topH());
+        tile(g,1,"T    实时热搜",325,topY(),295,topH());
+        text(g,"分区新作",23,zoneLabelY(),300,key,Pink.INK);
+        right(g,"U   搜 UP 主  ›",612,zoneLabelY(),small,Pink.WINE);
         for(int n=0;n<Discovery.ZONES.length;n++)
-            tile(g,n+2,Discovery.ZONES[n],20+n%4*153,207+n/4*72,141,60);
+            tile(g,n+2,Discovery.ZONES[n],20+n%4*153,zoneTop()+n/4*zoneStep(),141,zoneH());
         foot(g,"B / N 左右   J / K 上下   回车 打开   Back 返回");
     }
 }

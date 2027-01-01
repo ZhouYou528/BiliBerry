@@ -12,7 +12,11 @@ import net.rim.device.api.system.Display;
 
 /** Wi-Fi only. A saved login is verified against the account API before use. */
 public final class BiliBerry extends UiApplication {
+    // Version follows the upstream release this fork is based on.
     static final String VERSION = "1.8.3";
+    static final String FLAVOR = "定制版";
+    // Upstream OTA would overwrite this build; keep it disabled.
+    static final boolean UPSTREAM_OTA = false;
     final WatchSync watch=new WatchSync(this);
     Account account;
     private RestoreLogin restore;
@@ -129,22 +133,15 @@ public final class BiliBerry extends UiApplication {
         restoreLogin();
         home.start();
         if(!cleaned){LogBook.note("Legacy watch cleanup unavailable");home.setResult(0,"提示","旧版观看记录未能清理，下次启动会重试");}
-        invokeLater(new Runnable(){
-            public void run(){
-                if(!background && getActiveScreen()==home && updater==null && offer==null)startUpdate(null,BetaAccess.state()==BetaAccess.BETA);
-            }
-        },6000L,false);
     }
     void updates(){
         if(getActiveScreen()!=home || active!=null || updatePage!=null)return;
-        updatePage=new UpdateScreen(this);pushScreen(updatePage);
-        updatePage.begin(offer,updater);
+        // Upstream OTA is disabled in the adapted fork: it would overwrite this build.
+        home.setResult(0,"提示","定制版已停用上游在线更新，请从落地页安装新版");
     }
     void startUpdate(Ota download,boolean beta){
-        if(updater!=null)return;
-        updater=new OtaJob(this,download,beta);
-        try{new Thread(updater).start();}
-        catch(Throwable e){otaDone(updater,null,null,"启动失败");}
+        // Never contact the upstream update host from the adapted build.
+        if(updatePage!=null)updatePage.show(null,null,"已停用上游在线更新");
     }
     void otaProgress(OtaJob source,int index,int reused){
         if(source==updater && updatePage!=null)updatePage.progress(index,reused);

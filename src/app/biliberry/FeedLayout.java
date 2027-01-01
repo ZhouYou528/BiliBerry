@@ -42,7 +42,24 @@ final class FeedLayout {
         finally{close(store);}
     }
     static int columns(int style){return COLUMNS[style];}
-    static int rows(int style){return ROWS[style];}
+    static int top(){return 111;}
+    static int bottom(){return Layout.dh()-39;}
+    static int avail(){int a=bottom()-top();return a<120?120:a;}
+    // Rows per page follow the design height: 3 rows on 640x480, 6 on 480x640 portrait.
+    static int rows(int style){
+        if(style==0){
+            int r=avail()/110;
+            return r<1?1:r;
+        }
+        int base=330/ROWS[style];
+        int r=(avail()+base/2)/base;
+        return r<ROWS[style]?ROWS[style]:r;
+    }
+    static int cellHeight(int style){
+        int rows=rows(style),h=avail()/rows;
+        if(style==0 && h<110)h=110;
+        return h<60?60:h;
+    }
     static int size(int style){return columns(style)*rows(style);}
     static int start(int style,int selected,int oldTop,int count){
         int page=size(style);
@@ -56,20 +73,21 @@ final class FeedLayout {
         if(dy<0 && index<cols)return index;
         return Math.max(0,Math.min(count-1,index+(dy==0?(dx>0?1:-1):dy>0?cols:-cols)));
     }
-    // Half-open rectangles. Drawing and touch use the same 624 x 330 content area.
+    // Half-open rectangles. Drawing and touch share the same content area (624 x avail).
     static int left(int style,int cell){return 8+cell%columns(style)*(624/columns(style));}
-    static int y(int style,int cell){return 111+cell/columns(style)*(330/rows(style));}
+    static int y(int style,int cell){return top()+cell/columns(style)*cellHeight(style);}
     static int inset(int style,int row,int count){
         int cols=columns(style);
         return Math.max(0,cols-Math.max(0,count-row*cols))*(312/cols);
     }
     static int hit(int style,int x,int y){return hit(style,x,y,size(style));}
     static int hit(int style,int x,int y,int count){
-        if(x<8 || x>=632 || y<111 || y>=441)return -1;
-        int w=624/columns(style),h=330/rows(style);
-        x-=inset(style,(y-111)/h,count);
-        if(x<8 || (x-8)%w<3 || (x-8)%w>=w-3 || (y-111)%h<2 || (y-111)%h>=h-2)return -1;
-        int cell=(y-111)/h*columns(style)+(x-8)/w;
+        int top=top(),bottom=bottom();
+        if(x<8 || x>=632 || y<top || y>=bottom)return -1;
+        int w=624/columns(style),h=cellHeight(style);
+        x-=inset(style,(y-top)/h,count);
+        if(x<8 || (x-8)%w<3 || (x-8)%w>=w-3 || (y-top)%h<2 || (y-top)%h>=h-2)return -1;
+        int cell=(y-top)/h*columns(style)+(x-8)/w;
         return cell<count?cell:-1;
     }
 }

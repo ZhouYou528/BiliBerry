@@ -45,6 +45,7 @@ final class OtaJob implements Runnable {
         return dest;
     }
     public void run(){
+        if(!BiliBerry.UPSTREAM_OTA){LogBook.note("OTA disabled in custom build");return;}
         Ota result=null;OtaFiles dest=null;String error=null;
         step="检查版本";
         try{

@@ -250,8 +250,8 @@ final class NetScreen extends MainScreen implements FeedTarget {
             if(c==10 || c==13)panel.selectRow();
             else if(c=='j'||c=='J')panel.movePart(1);
             else if(c=='k'||c=='K')panel.movePart(-1);
-            else if(c==' ')panel.movePart(7);
-            else if(c=='p'||c=='P')panel.movePart(-7);
+            else if(c==' ')panel.movePart(panel.pageRows());
+            else if(c=='p'||c=='P')panel.movePart(-panel.pageRows());
             else if(c=='d'||c=='D'||c=='h'||c=='H')panel.toggleParts();
             else return super.keyChar(c,status,time);
             return true;
@@ -340,7 +340,7 @@ final class ProgressPanel extends BerryField {
         int i=0;
         while(i<s.length() && lines<64){
             int end=Math.min(i+70,s.length());
-            while(end>i+1 && key.getAdvance(s.substring(i,end))>571)end--;
+            while(end>i+1 && adv(key,s.substring(i,end))>571)end--;
             if(s.charAt(end-1)>=0xd800 && s.charAt(end-1)<=0xdbff)end--;
             if(end<=i)break;
             breaks[++lines]=i=end;
@@ -348,14 +348,14 @@ final class ProgressPanel extends BerryField {
         invalidate();
     }
     private void moveAction(int n){
-        if(intro)firstLine=Math.max(0,Math.min(lines-8,firstLine+n));
+        if(intro)firstLine=Math.max(0,Math.min(lines-introRows(),firstLine+n));
         else actionIndex=Math.max(0,Math.min(screen.actions().length()-1,actionIndex+n));
         invalidate();
     }
     boolean shortcut(char k){
         if(k=='m'){if(more)backMenu();else{more=true;resetAction();screen.checkRelation(true);}return true;}
         if(intro){
-            if(k=='j'||k=='k'||k==' '||k=='p')moveAction(k=='j'?1:k=='k'?-1:k==' '?8:-8);
+            if(k=='j'||k=='k'||k==' '||k=='p')moveAction(k=='j'?1:k=='k'?-1:k==' '?introRows():-introRows());
             else if(k=='i'||k==10||k==13)backMenu();
             else return false;
             return true;
@@ -375,6 +375,42 @@ final class ProgressPanel extends BerryField {
         if(at<0)return more && (k=='a'||k=='y'||k=='z'||k=='p'||k=='t');
         actionIndex=at;invalidate();screen.action(k);return true;
     }
+    private boolean tall(){return Layout.tall();}
+    private int introRows(){int r=(Layout.dh()-168-50)/32;return r<8?8:r;}
+    private int partRows(){int r=(Layout.dh()-43-105)/47;return r<7?7:r;}
+    int pageRows(){return partRows();}
+    // Loaded detail geometry: landscape keeps the original 640x480 layout;
+    // portrait uses a full-width cover card and bottom-anchored buttons.
+    private int detailCardX(){return 20;}
+    private int detailCardY(){return tall()?112:122;}
+    private int detailCardW(){return Layout.W-40;}
+    private int detailCardH(){return tall()?549:182;}
+    private int coverX(){return tall()?36:30;}
+    private int coverY(){return tall()?124:132;}
+    private int coverW(){return tall()?568:288;}
+    private int coverH(){return tall()?320:162;}
+    private int infoX(){return tall()?36:334;}
+    private int infoW(){return tall()?Layout.W-72:Layout.W-334-34;}
+    private int titleY(){return tall()?464:135;}
+    private int titleStep(){return tall()?30:28;}
+    private int ownerY(){return tall()?566:231;}
+    private int durationY(){return tall()?600:263;}
+    private int playY(){return tall()?677:315;}
+    private int bottomY(){return tall()?747:382;}
+    private int[] actionRect(int i,String keys){
+        int count=keys.length();
+        int rowStep=76,cardH=66,startY=204,stepX=i<6?203:610/Math.max(1,count-6);
+        if(tall()){
+            rowStep=120;cardH=108;
+            int rows=count<=3?1:count<=6?2:3;
+            int total=(rows-1)*rowStep+cardH;
+            int top=180,bottom=Layout.dh()-43-14;
+            startY=top+Math.max(0,(bottom-top-total)/2);
+        }
+        int col=i<6?i%3:i-6,row=i<6?i/3:2;
+        int w=stepX-(i<6?9:10);
+        return new int[]{20+col*stepX,startY+row*rowStep,w,cardH};
+    }
     private void actions(Graphics g){
         head(g,intro?"视频简介":"更多操作");
         rawText(g,info.title,23,80,593,med,Pink.INK);
@@ -382,7 +418,8 @@ final class ProgressPanel extends BerryField {
             24,124,592,small,Pink.SECOND);
         if(intro){
             if(lines==0)text(g,"暂无简介",26,168,580,key,Pink.SECOND);
-            for(int n=firstLine;n<Math.min(firstLine+8,lines);n++)
+            int vis=introRows();
+            for(int n=firstLine;n<Math.min(firstLine+vis,lines);n++)
                 text(g,introText.substring(breaks[n],breaks[n+1]),26,168+(n-firstLine)*32,586,key,Pink.INK);
             foot(g,"J 下   K 上   P / 空格 翻页   Back 返回");return;
         }
@@ -390,14 +427,14 @@ final class ProgressPanel extends BerryField {
         if(actionIndex>=keys.length())actionIndex=0;
         text(g,screen.status(),24,162,592,key,Pink.WINE);
         for(int i=0;i<keys.length();i++){
-            int step=i<6?203:610/(keys.length()-6);
-            int width=step-(i<6?9:10);
-            int x=20+(i<6?i%3:i-6)*step,y=204+Math.min(2,i/3)*76;
+            int[] r=actionRect(i,keys);
+            int x=r[0],y=r[1],width=r[2],h=r[3];
             boolean chosen=i==actionIndex;
-            card(g,x,y,width,66,chosen?Pink.FOCUS:Pink.WHITE,chosen?Pink.MAIN:Pink.LINE);
-            text(g,keys.substring(i,i+1).toUpperCase(),x+16,y+18,35,key,Pink.WINE);
+            card(g,x,y,width,h,chosen?Pink.FOCUS:Pink.WHITE,chosen?Pink.MAIN:Pink.LINE);
+            int ty=y+(tall()?(h-34)/2:18);
+            text(g,keys.substring(i,i+1).toUpperCase(),x+16,ty,35,key,Pink.WINE);
             String label=i==0 && info.team.length()>0?"简介与成员":LABEL[SHORTCUTS.indexOf(keys.charAt(i))];
-            text(g,label,x+45,y+18,width-50,width<160?small:key,Pink.INK);
+            text(g,label,x+45,ty,width-50,width<160?small:key,Pink.INK);
         }
         foot(g,"J / K 选择   回车 打开   R 刷新状态   M / Back 返回");
     }
@@ -406,12 +443,12 @@ final class ProgressPanel extends BerryField {
     private boolean album;
     void openAlbum(){
         if(info==null || !info.hasAlbum())return;
-        album=picking=true;cursor=Math.max(0,info.albumIndex());top=cursor/7*7;invalidate();
+        album=picking=true;cursor=Math.max(0,info.albumIndex());top=cursor/partRows()*partRows();invalidate();
     }
     void toggleParts(){
         if(picking){album=picking=false;invalidate();return;}
         if(info==null || !info.multipart)return;
-        album=false;picking=true;cursor=info.index;top=cursor/7*7;invalidate();
+        album=false;picking=true;cursor=info.index;top=cursor/partRows()*partRows();invalidate();
     }
     int rows(){return album?info.album.count:info.partCount;}
     void selectRow(){
@@ -420,14 +457,14 @@ final class ProgressPanel extends BerryField {
     }
     void movePart(int delta){
         cursor=Math.min(rows()-1,Math.max(0,cursor+delta));
-        if(cursor<top || cursor>=top+7)top=cursor/7*7;
+        if(cursor<top || cursor>=top+partRows())top=cursor/partRows()*partRows();
         invalidate();
     }
     protected boolean navigationMovement(int dx,int dy,int status,int time){
         if(more){moveAction(dy!=0?(dy>0?1:-1)*(intro?1:3):dx>0?1:-1);return true;}
         if(!picking)return false;
         if(dy!=0)movePart(dy>0?1:-1);
-        else if(dx!=0)movePart(dx>0?7:-7);
+        else if(dx!=0)movePart(dx>0?partRows():-partRows());
         return true;
     }
     protected boolean navigationClick(int status,int time){
@@ -438,10 +475,10 @@ final class ProgressPanel extends BerryField {
     }
     protected boolean touchEvent(net.rim.device.api.ui.TouchEvent e){
         if(info!=null && e.getEvent()==net.rim.device.api.ui.TouchEvent.CLICK){
-            int x=e.getX(1),y=e.getY(1);
+            int x=Layout.ux(e.getX(1)),y=Layout.uy(e.getY(1));
             if(picking){
                 if(y<105)toggleParts();
-                else if(y>=434)movePart(x<320?-7:7);
+                else if(y>=Layout.dh()-46)movePart(x<320?-partRows():partRows());
                 else{
                     int n=top+(y-105)/47;
                     if(n<rows()){cursor=n;selectRow();}
@@ -450,12 +487,29 @@ final class ProgressPanel extends BerryField {
             }
             if(more){
                 if(y<75)backMenu();
-                else if(intro)moveAction(y<255?-7:7);
-                else if(x>=20 && x<620 && y>=204 && y<422 && (y-204)%76<66){
+                else if(intro)moveAction(y<(150+Layout.dh()-43)/2?-introRows():introRows());
+                else{
                     String keys=screen.actions();
-                    int row=(y-204)/76,step=row<2?203:610/Math.max(1,keys.length()-6);
-                    int index=row*3+(x-20)/step;
-                    if(index<keys.length() && (x-20)%step<step-(row<2?9:10))shortcut(keys.charAt(index));
+                    for(int i=0;i<keys.length();i++){
+                        int[] r=actionRect(i,keys);
+                        if(x>=r[0] && x<r[0]+r[2] && y>=r[1] && y<r[1]+r[3]){shortcut(keys.charAt(i));break;}
+                    }
+                }
+                return true;
+            }
+            if(tall()){
+                if(y>=ownerY() && y<ownerY()+30 && x>=infoX() && x<infoX()+infoW()){screen.creator();return true;}
+                if(y>=bottomY() && y<bottomY()+54){
+                    if(x>=20 && x<172 && info.hasAlbum()){openAlbum();return true;}
+                    if(info.downloadable && x>=306 && x<450){screen.download();return true;}
+                    if(x>=450){shortcut('m');return true;}
+                    return true;
+                }
+                if(y>=playY() && y<playY()+63){
+                    if(x>=456)screen.comments();
+                    else if(info.multipart && x>=286)toggleParts();
+                    else screen.play();
+                    return true;
                 }
                 return true;
             }
@@ -540,7 +594,7 @@ final class ProgressPanel extends BerryField {
         foot(g,done?"R  重测      Back  返回":"Back  取消并返回");
     }
     private void paintLocal(Graphics g){
-        int w=getWidth();
+        int w=Layout.W;
         head(g,"离线自检   /   v"+BiliBerry.VERSION);
         if(step>=23 || step==Inquiry.LOCAL_PASS || error!=null){paintReport(g,w);return;}
         int current=step>=11?step-10:0;
@@ -561,7 +615,7 @@ final class ProgressPanel extends BerryField {
     private void parts(Graphics g,int w){
         head(g,(album?"视频合集":"选集")+"   "+(cursor+1)+" / "+rows()+((album?info.album.limited:info.limited)?"+":""));
         rawText(g,info.title,24,75,w-48,small,Pink.SECOND);
-        for(int n=top;n<Math.min(top+7,rows());n++){
+        for(int n=top;n<Math.min(top+partRows(),rows());n++){
             int y=105+(n-top)*47;
             if(n==cursor)card(g,14,y,w-28,45,Pink.FOCUS,Pink.MAIN);
             if(album){
@@ -578,76 +632,77 @@ final class ProgressPanel extends BerryField {
     }
     protected void paint(Graphics g){
         if(more){actions(g);return;}
-        if(picking){parts(g,getWidth());return;}
+        if(picking){parts(g,Layout.W);return;}
         if(local){paintLocal(g);return;}
-        int w=getWidth();head(g,"Wi-Fi");
+        int w=Layout.W;head(g,"Wi-Fi");
         text(g,"视频详情",24,85,274,med,Pink.INK);
         right(g,id,w-24,89,small,Pink.SECOND);
         if(info!=null){
-            card(g,20,122,w-40,182,Pink.WHITE,Pink.LINE);
+            card(g,detailCardX(),detailCardY(),detailCardW(),detailCardH(),Pink.WHITE,Pink.LINE);
             Bitmap cover=screen.picture();
-            if(cover!=null)g.drawBitmap(30,132,288,162,cover,0,0);
+            if(cover!=null)image(g,coverX(),coverY(),coverW(),coverH(),cover);
             else{
-                g.setColor(Pink.tone(Pink.FOCUS));g.fillRoundRect(30,132,288,162,12,12);
-                text(g,"▶",161,194,48,big,Pink.WINE);
+                fillRound(g,coverX(),coverY(),coverW(),coverH(),12,Pink.FOCUS);
+                text(g,"▶",tall()?coverX()+coverW()/2-24:161,tall()?coverY()+coverH()/2-32:194,48,big,Pink.WINE);
             }
-            int x=334,available=w-x-34,start=0;
+            int x=infoX(),available=infoW(),start=0;
             for(int row=0;row<3 && start<info.title.length();row++){
                 int cut=Math.min(start+45,info.title.length());
-                while(cut>start+1 && key.getAdvance(info.title.substring(start,cut))>available)cut--;
+                while(cut>start+1 && adv(key,info.title.substring(start,cut))>available)cut--;
                 if(cut>start && info.title.charAt(cut-1)>=0xd800 && info.title.charAt(cut-1)<=0xdbff)cut--;
                 if(cut<=start)break;
                 rawText(g,row==2?info.title.substring(start):info.title.substring(start,cut),
-                    x,135+28*row,available,key,Pink.INK);
+                    x,titleY()+titleStep()*row,available,key,Pink.INK);
                 start=cut;
             }
-            text(g,"U   "+info.owner+(info.team.length()>0?"  · 联合投稿  ›":"  ›"),x,231,available,small,Pink.WINE);
-            text(g,(info.multipart?"P"+(info.index+1)+" / "+info.partCount+"   ·   ":"")+info.duration(),x,263,available,key,Pink.WINE);
-            int playWidth=info.multipart?259:428;
-            card(g,20,315,playWidth,58,Pink.MAIN,Pink.MAIN);
+            text(g,"U   "+info.owner+(info.team.length()>0?"  · 联合投稿  ›":"  ›"),x,ownerY(),available,small,Pink.WINE);
+            text(g,(info.multipart?"P"+(info.index+1)+" / "+info.partCount+"   ·   ":"")+info.duration(),x,durationY(),available,key,Pink.WINE);
+            int playWidth=info.multipart?259:428,py=playY(),by=bottomY();
+            card(g,20,py,playWidth,58,Pink.MAIN,Pink.MAIN);
             String action=resume>0?"续播  "+VideoInfo.clock(resume):"播放视频";
-            text(g,"▶   "+action,46,330,playWidth-42,med,Pink.ON_PINK);
+            text(g,"▶   "+action,46,py+15,playWidth-42,med,Pink.ON_PINK);
             if(info.multipart){
-                card(g,291,315,157,58,Pink.WHITE,Pink.LINE);
-                text(g,"D   选集",324,332,112,key,Pink.INK);
+                card(g,291,py,157,58,Pink.WHITE,Pink.LINE);
+                text(g,"D   选集",324,py+17,112,key,Pink.INK);
             }
-            card(g,460,315,160,58,Pink.WHITE,Pink.LINE);
-            text(g,"C   评论",495,332,119,key,Pink.INK);
+            card(g,460,py,160,58,Pink.WHITE,Pink.LINE);
+            text(g,"C   评论",495,py+17,119,key,Pink.INK);
             String line=playStatus.length()>0?playStatus:info.multipart?info.partTitle():"360p     /     Wi-Fi";
             if(info.hasAlbum()){
-                card(g,20,382,152,47,Pink.WHITE,Pink.LINE);
-                text(g,"H   合集",48,392,113,key,Pink.WINE);
-                text(g,line,185,392,info.downloadable?115:265,small,Pink.SECOND);
-            }else text(g,line,24,392,info.downloadable?277:419,small,Pink.SECOND);
+                card(g,20,by,152,47,Pink.WHITE,Pink.LINE);
+                text(g,"H   合集",48,by+10,113,key,Pink.WINE);
+                text(g,line,185,by+10,info.downloadable?115:265,small,Pink.SECOND);
+            }else text(g,line,24,by+10,info.downloadable?277:419,small,Pink.SECOND);
             if(info.downloadable){
-                card(g,307,382,138,47,Pink.WHITE,Pink.LINE);
-                text(g,"X   离线",329,392,108,key,Pink.WINE);
+                card(g,307,by,138,47,Pink.WHITE,Pink.LINE);
+                text(g,"X   离线",329,by+10,108,key,Pink.WINE);
             }
-            card(g,460,382,160,47,Pink.FOCUS,Pink.LINE);
-            text(g,"M   更多",495,392,118,key,Pink.WINE);
+            card(g,460,by,160,47,Pink.FOCUS,Pink.LINE);
+            text(g,"M   更多",495,by+10,118,key,Pink.WINE);
             foot(g,info.multipart?"回车 播放  B 从头  D 选集  U 空间  C 评论  M 更多  R 刷新  Back 返回":
                 "回车 播放  B 从头  U 空间  C 评论  M 更多  R 刷新  Back 返回");
             return;
         }
+        int dy=tall()?(Layout.dh()-43-66-270)/2:0;
         for(int i=0;i<4;i++){
             int cell=(w-40)/4,x=20+cell*i;
             boolean done=i<step;
-            rect(g,x+3,137,cell-6,7,done?Pink.MAIN:(i==step?Pink.WINE:Pink.LINE));
-            text(g,stages[i],x+5,154,cell-7,small,(i<=step)?Pink.WINE:Pink.SECOND);
+            rect(g,x+3,137+dy,cell-6,7,done?Pink.MAIN:(i==step?Pink.WINE:Pink.LINE));
+            text(g,stages[i],x+5,154+dy,cell-7,small,(i<=step)?Pink.WINE:Pink.SECOND);
         }
-        card(g,20,196,w-40,211,Pink.WHITE,Pink.LINE);
+        card(g,20,196+dy,w-40,211,Pink.WHITE,Pink.LINE);
         if(error!=null){
-            text(g,stages[step]+"  /  连接未完成",40,217,w-80,med,Pink.WINE);
-            text(g,hint(),40,258,w-80,small,Pink.INK);
+            text(g,stages[step]+"  /  连接未完成",40,217+dy,w-80,med,Pink.WINE);
+            text(g,hint(),40,258+dy,w-80,small,Pink.INK);
             int split=Math.min(64,error.length());
-            while(split>1 && key.getAdvance(error.substring(0,split))>w-80)split--;
-            text(g,error.substring(0,split),40,292,w-80,key,Pink.INK);
-            if(split<error.length())text(g,error.substring(split),40,321,w-80,small,Pink.INK);
-            text(g,"api.bilibili.com   /   "+elapsed+" ms",40,357,w-80,small,Pink.SECOND);
+            while(split>1 && adv(key,error.substring(0,split))>w-80)split--;
+            text(g,error.substring(0,split),40,292+dy,w-80,key,Pink.INK);
+            if(split<error.length())text(g,error.substring(split),40,321+dy,w-80,small,Pink.INK);
+            text(g,"api.bilibili.com   /   "+elapsed+" ms",40,357+dy,w-80,small,Pink.SECOND);
         }else{
-            text(g,messages[step],40,229,w-80,med,Pink.INK);
-            text(g,"正在加载视频信息…",40,287,w-80,small,Pink.WINE);
-            text(g,"按 Back 可随时返回",40,343,w-80,small,Pink.SECOND);
+            text(g,messages[step],40,229+dy,w-80,med,Pink.INK);
+            text(g,"正在加载视频信息…",40,287+dy,w-80,small,Pink.WINE);
+            text(g,"按 Back 可随时返回",40,343+dy,w-80,small,Pink.SECOND);
         }
         foot(g,error==null?"Back  取消并返回":"R  重试       Back  返回");
     }

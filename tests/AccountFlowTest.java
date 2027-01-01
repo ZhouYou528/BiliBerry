@@ -102,6 +102,7 @@ public final class AccountFlowTest {
     }
 }
 final class BiliBerry {
+    static final String FLAVOR="定制版";
     final Downloads files=new Downloads(this);
     static final String VERSION="0.9.9";
     Account account;
@@ -125,7 +126,10 @@ final class BiliBerry {
     }
     void pushScreen(WordEditor editor){throw new AssertionError();}
     void popScreen(WordEditor editor){throw new AssertionError();}
+    void popScreen(DiscoveryScreen screen){opened="pop";}
     void downloads(VideoInfo video){opened="downloads";}
+    void local(DownloadScreen from,VideoInfo video){opened="local";}
+    void popScreen(DownloadScreen s){opened="pop";}
     void photos(Photos set){opened="photos/"+set.count;}
     void playMoment(Home page,int second){opened="play/"+second;}
     int seek;
@@ -248,4 +252,4 @@ final class FeedSocket {
         return result;
     }
 }
-final class LogBook {static String text="";static void note(String s){text+=s;}static void save(){}static void failure(String s,Throwable e){text+=s;}}
+final class LogBook {static String text="";static void note(String s){text+=s;}static void save(){}static void failure(String s,Throwable e){text+=s;}static String read(){return text;}static boolean persistent(){return true;}static void clear(){text="";}}

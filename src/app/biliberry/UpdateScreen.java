@@ -265,17 +265,17 @@ final class UpdatePanel extends BerryField {
         if(beta==null || admin || (dx==0 && dy==0))return false;
         screen.selectCard((dy!=0?dy:dx)>0);return true;
     }
-    private int first(){return getHeight()<430?104:118;}
-    private int button(){return getHeight()-(getHeight()<430?102:130);}
+    private int first(){return Layout.dh()<430?104:118;}
+    private int button(){return Layout.dh()-(Layout.dh()<430?102:130);}
     private int rowHeight(){
-        int total=button()-first()-(getHeight()<430?10:26);
+        int total=button()-first()-(Layout.dh()<430?10:26);
         return beta==null?total:(total-10)/2;
     }
     protected boolean touchEvent(TouchEvent event){
         if(event.getEvent()==TouchEvent.CLICK){
-            int x=event.getX(1),y=event.getY(1);
-            if(x<20 || x>=getWidth()-20)return false;
-            if(y>=button() && y<button()+(getHeight()<430?50:64)){screen.choose();return true;}
+            int x=Layout.ux(event.getX(1)),y=Layout.uy(event.getY(1));
+            if(x<20 || x>=Layout.W-20)return false;
+            if(y>=button() && y<button()+(Layout.dh()<430?50:64)){screen.choose();return true;}
             if(beta!=null && !admin){
                 int second=first()+rowHeight()+10;
                 if(y>=first() && y<first()+rowHeight()){screen.selectCard(false);return true;}
@@ -304,12 +304,12 @@ final class UpdatePanel extends BerryField {
         foot(g,unlock?"回车 / 中键  激活    退格  删除    Back  取消":"B 内测    S 正式    X 退出管理    Back 返回");
     }
     protected void paint(Graphics g){
-        int w=getWidth();
+        int w=Layout.W;
         if(admin){adminPanel(g,w);return;}
         head(g,"软件更新");
-        boolean compact=getHeight()<430;
+        boolean compact=Layout.dh()<430;
         int y=compact?73:81;
-        text(g,"已安装   v"+BiliBerry.VERSION,24,y,w-130,key,Pink.SECOND);
+        text(g,"已安装   v"+BiliBerry.VERSION+" "+BiliBerry.FLAVOR,24,y,w-150,key,Pink.SECOND);
         right(g,"Wi-Fi",w-24,y,key,Pink.WINE);
         drawRow(g,stable,first(),w);
         if(beta!=null)drawRow(g,beta,first()+rowHeight()+10,w);
@@ -322,7 +322,7 @@ final class UpdatePanel extends BerryField {
         String amount=offer && !locked && !queued && !ready?"  ·  "+size(current.info):"";
         int h=compact?50:64;
         card(g,20,button(),w-40,h,locked?Pink.FOCUS:Pink.MAIN,locked?Pink.LINE:Pink.MAIN);
-        int actionWidth=med.getAdvance(action),actionX=Math.max(25,(w-actionWidth-key.getAdvance(amount))/2);
+        int actionWidth=adv(med,action),actionX=Math.max(25,(w-actionWidth-adv(key,amount))/2);
         int actionColor=locked?Pink.INK:Pink.ON_PINK;
         text(g,action,actionX,button()+(h-28)/2,w-actionX-20,med,actionColor);
         if(amount.length()>0)text(g,amount,actionX+actionWidth,button()+(h-24)/2,w-actionX-actionWidth-20,key,actionColor);
@@ -338,9 +338,8 @@ final class UpdatePanel extends BerryField {
         card(g,20,y,w-40,h,dual && focus?Pink.WASH:Pink.WHITE,dual && focus?Pink.ACCENT:Pink.LINE);
         if(dual){
             int cy=y+top+14;
-            g.setColor(Pink.tone(focus?Pink.WINE:0xB89DA9));
-            g.drawRoundRect(39,cy-10,20,20,20,20);
-            if(focus)g.fillRoundRect(43,cy-6,13,13,13,13);
+            strokeRound(g,39,cy-10,20,20,20,focus?Pink.WINE:0xB89DA9);
+            if(focus)fillRound(g,43,cy-6,13,13,13,Pink.WINE);
         }
         Ota info=row.info;
         String title=row.beta?"内测版":"正式版";
@@ -349,9 +348,9 @@ final class UpdatePanel extends BerryField {
             waiting==row?"等待检查":ready?"已校验":empty?"暂无版本":row.error!=null?"未完成":
             info==null?"待检查":row.newer()?"可更新":info.version.equals(BiliBerry.VERSION)?"当前版本":"已装版本较新";
         int color=focus || row.error!=null?Pink.WINE:Pink.SECOND;
-        int versionX=left+med.getAdvance(title)+16;
+        int versionX=left+adv(med,title)+16;
         text(g,title,left,y+top,versionX-left,med,Pink.INK);
-        if(info!=null)text(g,"v"+info.version,versionX,y+top+2,Math.max(0,w-versionX-51-key.getAdvance(status)),key,Pink.SECOND);
+        if(info!=null)text(g,"v"+info.version,versionX,y+top+2,Math.max(0,w-versionX-51-adv(key,status)),key,Pink.SECOND);
         right(g,status,w-41,y+top+2,key,color);
         int line=y+top+(dual?(h<85?31:39):Math.min(54,h/3));
         int width=w-left-41;
@@ -365,9 +364,9 @@ final class UpdatePanel extends BerryField {
             empty?"有新版本时可在这里查看":row.error!=null?row.error:ready?row.files.label+"BiliBerry.jad":
             info==null?"等待版本信息":info.notes.length()>0?info.notes:
             "公开发行"+(dual?"    ·    "+size(info):"    ·    GitHub Releases");
-        if(h>=96 && small.getAdvance(detail)>width){
+        if(h>=96 && adv(small,detail)>width){
             int cut=detail.length();
-            while(cut>1 && small.getAdvance(detail.substring(0,cut))>width)cut--;
+            while(cut>1 && adv(small,detail.substring(0,cut))>width)cut--;
             if(cut>1 && detail.charAt(cut-1)>=0xd800 && detail.charAt(cut-1)<=0xdbff)cut--;
             text(g,detail.substring(0,cut),left,line-9,width,small,Pink.SECOND);
             text(g,detail.substring(cut),left,line+14,width,small,Pink.SECOND);

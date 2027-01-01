@@ -45,6 +45,8 @@ def bindings(classes,ui):
     classes[ui+'FieldChangeListener']='public interface FieldChangeListener {void fieldChanged(Field f,int c);}'
     classes[ui+'component.LabelField']='''public class LabelField extends net.rim.device.api.ui.Field {
         public String text;
+        public LabelField(Object value){text=String.valueOf(value);}
+        public LabelField(Object value,int flags){text=String.valueOf(value);}
         public LabelField(String value,int flags){text=value;} public void setText(String v){text=v;}
     }'''
     classes[ui+'component.TextField']='''public class TextField extends net.rim.device.api.ui.Field {

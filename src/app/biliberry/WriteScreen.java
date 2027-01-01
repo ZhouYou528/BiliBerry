@@ -34,11 +34,11 @@ final class WriteScreen extends Screen implements Runnable {
         card=new ActionCard(this,change,account.name);
         if(change.kind==Change.COMMENT){
             editor=new VerticalFieldManager(Manager.VERTICAL_SCROLL|Manager.NO_HORIZONTAL_SCROLL){
-                protected void sublayout(int w,int h){super.sublayout(w,Math.min(h,173));}
+                protected void sublayout(int w,int h){super.sublayout(w,Math.min(h,Layout.sy(173)));}
             };
             LabelField title=new LabelField(action.name,Field.USE_ALL_WIDTH);
-            title.setFont(Font.getDefault().derive(Font.BOLD,23));
-            title.setPadding(16,22,12,22);
+            title.setFont(Layout.font(Font.BOLD,23));
+            title.setPadding(Layout.sy(16),Layout.sx(22),Layout.sy(12),Layout.sx(22));
             editor.add(title);
             input=new EditField("","",200,TextField.NO_NEWLINE|TextField.NO_LEARNING){
                 protected boolean keyChar(char k,int flags,int time){
@@ -47,9 +47,9 @@ final class WriteScreen extends Screen implements Runnable {
                 }
                 protected boolean navigationClick(int status,int time){review();return true;}
             };
-            input.setFont(Font.getDefault().derive(Font.PLAIN,21));
+            input.setFont(Layout.font(Font.PLAIN,21));
             input.setBackground(BackgroundFactory.createSolidBackground(Pink.BASE));
-            input.setPadding(12,14,12,14);input.setMargin(0,22,0,22);
+            input.setPadding(Layout.sy(12),Layout.sx(14),Layout.sy(12),Layout.sx(14));input.setMargin(0,Layout.sx(22),0,Layout.sx(22));
             editor.add(input);add(editor);
         }
         add(card);
@@ -57,7 +57,7 @@ final class WriteScreen extends Screen implements Runnable {
     protected void sublayout(int w,int h){
         w=Math.min(w,Display.getWidth());h=Math.min(h,Display.getHeight());
         setPosition(0,0);setExtent(w,h);
-        layoutDelegate(Math.max(1,Math.min(ActionCard.WIDTH,w-40)),Math.max(1,h-48));
+        layoutDelegate(Math.max(1,Math.min(Layout.sx(ActionCard.WIDTH),w-Layout.sx(40))),Math.max(1,h-Layout.sy(48)));
         left=(w-getDelegate().getWidth())/2;
         top=(h-getDelegate().getHeight())/2;
         setPositionDelegate(left,top);
@@ -72,13 +72,14 @@ final class WriteScreen extends Screen implements Runnable {
             // A soft falloff below the sheet without bitmaps or a blur pass.
             g.setColor(0x190D1C);
             for(int i=0;i<SHADOW.length;i++){
-                int d=16-3*i,arc=36+d*2;
+                int d=Layout.sx(16-3*i),arc=Layout.sx(36)+d*2;
                 g.setGlobalAlpha(alpha*SHADOW[i]/255);
-                g.fillRoundRect(left-d,top-d+4+d/4,w+d*2,h+d*2,arc,arc);
+                g.fillRoundRect(left-d,top-d+Layout.sy(4)+d/4,w+d*2,h+d*2,arc,arc);
             }
             g.setGlobalAlpha(alpha);
             g.setColor(Pink.tone(Pink.WHITE));
-            g.fillRoundRect(left,top,w,h,36,36);
+            int corner=Layout.radius(36);
+            g.fillRoundRect(left,top,w,h,corner,corner);
         }finally{g.setGlobalAlpha(alpha);g.setColor(color);}
     }
     public boolean onMenu(int instance){return true;}

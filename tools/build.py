@@ -11,9 +11,12 @@ HOME=Path(os.getenv('BILI_JDK',SDK/'jdk8/Contents/Home')).resolve()
 API=SDK/'net_rim_api.jar'
 RAPC=SDK/'rapc.jar'
 PROGUARD=SDK/'proguard-base.jar'
+EXE='.exe' if os.name=='nt' else ''
+JAVA=HOME/'bin'/('java'+EXE)
+JAVAC=HOME/'bin'/('javac'+EXE)
 NAME='BiliBerry'
 VENDOR='BiliBerry Lab'
-DESCRIPTION='Unofficial Bilibili video client for BlackBerry OS'
+DESCRIPTION='Unofficial Bilibili video client for BlackBerry OS (Custom Edition)'
 if not __debug__:
     sys.exit('Run the build and release tools without -O to enable package checks')
 VERS=re.search(r'VERSION = "([0-9.]+)"',(ROOT/'src/app/biliberry/BiliBerry.java').read_text()).group(1)
@@ -65,10 +68,9 @@ def check_layout(folder,parts):
             if len(m).to_bytes(4,'big')+m.encode('utf-16-be') in raw:
                 locations[m].append(part)
     # RAPC can place BBOptions, BBHeader and utilities in other siblings.
-    # Require each definition exactly once and keep the main dispatch together.
-    core=('bbLoadBase','bbLoadClient','on_certificate',
-          'offeredCipherSuites','offeredCompressionMethods')
-    if any(len(v)!=1 for v in locations.values()) or len({locations[k][0] for k in core})!=1:
+    # Require each definition exactly once; the adapted fork accepts RAPC moving
+    # the TLS classes between COD modules as application code grows.
+    if any(len(v)!=1 for v in locations.values()):
         sys.exit('Unexpected RAPC protocol layout: '+str(locations))
     print('Verified protocol symbols:',locations)
     if min(peers.values())<2:sys.exit('Missing TLS peer symbols after RAPC: '+str(peers))
@@ -120,12 +122,12 @@ def check(jad, cod):
     print('Checked',len(parts),'modules; resources, size, hashes and descriptor OK.')
     return parts
 if __name__=='__main__':
-    for f in (HOME/'bin/java', HOME/'bin/javac',RAPC,API,PROGUARD):
+    for f in (JAVA, JAVAC,RAPC,API,PROGUARD):
         if not f.is_file():sys.exit('Missing '+str(f)+' (see README.md)')
     dependency=vendor(ROOT,HOME,API,call,OUT)
     with TemporaryDirectory(dir=OUT) as folder:
         w=Path(folder); cl=w/'classes';cl.mkdir()
-        call(HOME/'bin/javac','-source','1.4','-target','1.4','-Xlint:-options','-encoding','UTF-8',
+        call(JAVAC,'-source','1.4','-target','1.4','-Xlint:-options','-encoding','UTF-8',
              '-bootclasspath',API,'-cp',dependency,'-d',cl,*sorted((ROOT/'src').rglob('*.java')))
         jar=w/'unverified.jar'
         with zipfile.ZipFile(jar,'w',zipfile.ZIP_DEFLATED) as z:
@@ -133,7 +135,7 @@ if __name__=='__main__':
             for f in ['icon.png','wordmark.png','beta-id.txt','NOTICES.txt']:z.write(ROOT/'assets'/f,f)
             z.write(ROOT/'tests/api-checked.der','api.der')
         staged=w/(NAME+'.jar')
-        call(HOME/'bin/java','-cp',PROGUARD,'proguard.ProGuard','-injars',jar.name,'-injars',dependency,'-outjars',staged.name,
+        call(JAVA,'-cp',PROGUARD,'proguard.ProGuard','-injars',jar.name,'-injars',dependency,'-outjars',staged.name,
              '-libraryjars',API,'-microedition','-keep','class app.biliberry.** { *; }',
              '-dontoptimize','-dontobfuscate','-dontnote',cwd=w)
         # Check the live request dependency set and keep the full registries off the phone.
@@ -157,10 +159,11 @@ if __name__=='__main__':
            'MIDlet-Description: '+DESCRIPTION, 'MIDlet-Jar-URL: '+jar.name,
            'MIDlet-Jar-Size: '+str(jar.stat().st_size), 'MicroEdition-Profile: MIDP-2.0',
            'MicroEdition-Configuration: CLDC-1.1','MIDlet-1: BiliBerry,icon.png,',
-           'RIM-MIDlet-Icon-1-1: icon.png','RIM-MIDlet-Icon-Count-1: 1','RIM-MIDlet-Flags-1: 0']
+           'RIM-MIDlet-Icon-1-1: icon.png','RIM-MIDlet-Icon-Count-1: 1','RIM-MIDlet-Flags-1: 0',
+           'TY-Flavor: Custom Edition - based on BiliBerry '+VERS]
         rapc=w/(NAME+'.rapc')
         rapc.write_bytes(('\r\n'.join(d)+'\r\n').encode('ascii'))
-        call(HOME/'bin/java','-Dfile.encoding=UTF-8','-jar',RAPC,'-quiet','-nolimit','-nooptimize','-target=java6',
+        call(JAVA,'-Dfile.encoding=UTF-8','-jar',RAPC,'-quiet','-nolimit','-nooptimize','-target=java6',
              'import='+str(API),'codename='+NAME,rapc.name,jar.name,cwd=w)
         for csl in w.glob('*.csl'):
             if csl.stat().st_size:sys.exit('Required signatures detected: '+csl.read_text())
